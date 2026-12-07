@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Verified against **pi 1.8.0**. Nothing in the extension needed changing. 1.7.0's breaking change is the
+  removal of install telemetry settings; 1.8.0's are the `getShellConfig()` command transport for Git
+  Bash, `SessionManager.open()`'s default session directory, and the OpenRouter image API rename. None
+  is a surface this package touches: it reads `getBranch()`, registers a tool and a command, and reacts
+  to `turn_end` and `context`. `pi.appendUsage()` is new in 1.8.0 and additive. Checked live on 1.8.0
+  both paths: a two-task run wrote both files and closed both with no nudges, and an agent told only
+  that "a review is running" called `todo_loop_block` once and stopped.
+
 ## [0.4.1] - 2026-11-25
 
 ### Changed
