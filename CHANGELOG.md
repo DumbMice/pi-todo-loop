@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.4] - 2026-12-23
+
+### Fixed
+
+- The toolless guard ran before the kill-switch and pause check, so an extension the user had
+  switched off could still notify and overwrite `state.reason`. It now sits behind that check.
+- The guard also dropped `waitingJustSet`, so a block whose own turn ended in a session without
+  `todo` no longer strands the exemption and swallows the first wake after the tool returns.
+- `/todoloop` reported `inert` ahead of `PAUSED`; paused now wins.
+- Documentation the guard had made false: a delegated child runs its own loop only when it has the
+  todo tool; `no list` has three causes, not five; the README names the `inert` mode and says "no
+  todo tool in this session".
+
 ## [0.4.3] - 2026-12-23
 
 ### Fixed
@@ -282,4 +295,5 @@ Initial release.
 [0.4.1]: https://github.com/DumbMice/pi-todo-loop/releases/tag/v0.4.1
 [0.4.2]: https://github.com/DumbMice/pi-todo-loop/releases/tag/v0.4.2
 [0.4.3]: https://github.com/DumbMice/pi-todo-loop/releases/tag/v0.4.3
-[Unreleased]: https://github.com/DumbMice/pi-todo-loop/compare/v0.4.3...HEAD
+[0.4.4]: https://github.com/DumbMice/pi-todo-loop/releases/tag/v0.4.4
+[Unreleased]: https://github.com/DumbMice/pi-todo-loop/compare/v0.4.4...HEAD
