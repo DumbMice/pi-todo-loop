@@ -70,7 +70,8 @@ It stops for one of these reasons, and `/todoloop` always says which:
 
 ## When it does not
 
-- **No todo tool installed.** The extension is inert: nothing continues.
+- **No todo tool in this session.** The extension is inert: nothing continues. That covers a host without
+  rpiv-todo and a delegated subagent whose tool allowlist drops `todo`.
 - **You want an autonomous agent that invents its own goals.** This drives the list you have; nothing
   here adds work you did not ask for.
 - **You want a hard ceiling on cost.** There is no continuation cap by default — set `maxRounds` if you
@@ -150,7 +151,7 @@ grep -c 'todo-loop:continue' ~/.pi/agent/sessions/<project>/*.jsonl
 
 | Symptom | What to do |
 |---|---|
-| Nothing continues | Check `/todoloop`: `DISABLED` means a kill-switch file exists, `PAUSED` means you paused it. `last: stopped: no list` with `tasks open: 0 of 0` means the model has not created a list in this session. `last:` only changes on a reply that ends a run, so it can lag a turn behind the counts |
+| Nothing continues | Check `/todoloop`: `DISABLED` means a kill-switch file exists, `PAUSED` means you paused it, and `inert (the todo tool is not in this session's tool list)` means the session has no `todo` — a subagent with a restricted allowlist, or a run without rpiv-todo. `last: stopped: no list` with `tasks open: 0 of 0` means the model has not created a list in this session. `last:` only changes on a reply that ends a run, so it can lag a turn behind the counts |
 | The model stopped to wait | It called `todo_loop_block` with a reason — a person it needs, or work it started that has not finished. `/todoloop` shows `waiting: …`; your reply resumes the loop, and so does the agent working again after that work wakes it |
 | It stopped at your `maxRounds` limit | Only happens when `maxRounds` is set: the continuations for that message are used up; send another message. `no todo change for N replies` means it was working without updating the list; `the agent may need you` means it stopped twice in a row without doing anything — ask what it is waiting on |
 | Continuations jump by two, or the same reply appears twice | Two continuation extensions are installed; `pi list` shows them, remove one, then `/reload` |

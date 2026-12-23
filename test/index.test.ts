@@ -762,3 +762,68 @@ test("a session without the todo tool is never nudged, even with an inherited li
 	const withTool = await run(h, "turn_end", settle);
 	assert.equal(withTool?.continue, true, "the guard is the tool list, nothing else");
 });
+
+test("a session without the todo tool is never continued and spends no round", async () => {
+	const h = harness(branchWith([task(1, "pending")]), { maxRounds: 1 });
+	h.activeTools.list = ["read", "bash"];
+	const settle = { outcome: "completed", toolResults: [], entries: [] };
+
+	for (let turn = 0; turn < 5; turn += 1) {
+		assert.equal(await run(h, "turn_end", settle), undefined, `settle ${turn} must not continue`);
+	}
+	const notices = h.notices.filter((line) => line.includes("no todo tool in this session"));
+	assert.equal(notices.length, 1, "said once, not on every stop");
+
+	await h.commands.todoloop.handler("", h.ctx);
+	const status = h.notices.at(-1) as string;
+	assert.match(status, /inert \(the todo tool is not in this session's tool list\)/);
+	assert.match(status, /asked to continue: 0 of 1/, "no round was spent while inert");
+});
+
+test("an unknown tool list keeps the normal behaviour", async () => {
+	// `undefined` on a host without getActiveTools, a non-array, or a throw: all mean "cannot
+	// tell", which must be "assume present". Treating any of them as absent would silently
+	// disable the loop on an older or odd host.
+	const settle = { outcome: "completed", toolResults: [], entries: [] };
+	for (const setup of [
+		(h: any) => { h.activeTools.report = false; },
+		(h: any) => { h.activeTools.list = "todo"; },
+		(h: any) => { h.activeTools.throws = true; },
+	] as const) {
+		const h = harness(branchWith([task(1, "pending")]));
+		setup(h);
+		const result = await run(h, "turn_end", settle);
+		assert.equal(result?.continue, true, "unknown is not absent");
+	}
+});
+
+test("a disabled or paused session stays silent even without the todo tool", async () => {
+	// The kill switch is checked before every decision, and a disabled extension never
+	// notifies. The toolless guard must sit behind that check, not in front of it.
+	const h = harness(branchWith([task(1, "pending")]));
+	h.activeTools.list = ["read", "bash"];
+	writeFileSync(h.options.killSwitchGlobal, "");
+
+	assert.equal(await run(h, "turn_end", { outcome: "completed", toolResults: [], entries: [] }), undefined);
+	assert.equal(h.notices.length, 0, "a disabled extension does not speak");
+
+	await h.commands.todoloop.handler("", h.ctx);
+	assert.match(h.notices.at(-1) as string, /DISABLED/, "and the header still says why");
+});
+
+test("a block whose own turn lands without the todo tool still ends on the wake", async () => {
+	// Same shape as the paused case: the exemption must not survive a path that returns before
+	// it is consumed, or the first wake after the tool comes back is swallowed.
+	const h = harness(branchWith([task(1, "pending")]));
+	const toolTurn = { outcome: "completed", toolResults: [{ role: "toolResult" }], entries: [] };
+	const settle = { outcome: "completed", toolResults: [], entries: [] };
+
+	await callTool(h, "todo_loop_block", { reason: "waiting on the review" });
+	h.activeTools.list = ["read", "bash"]; // the tool disappears before the block's own turn
+	await run(h, "turn_end", toolTurn);
+	h.activeTools.list = ["read", "bash", "todo"];
+	await run(h, "turn_end", toolTurn); // the wake
+
+	const resumed = await run(h, "turn_end", settle);
+	assert.equal(resumed?.continue, true, "the wake must not be eaten by a leftover exemption");
+});

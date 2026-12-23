@@ -311,21 +311,24 @@ export default function todoLoop(pi: any, options: TodoLoopOptions = {}): void {
 	});
 
 	pi.on("turn_end", async (event: any, ctx: SessionContext) => {
-		if (!hasTodoTool()) {
-			// No list to drive means no loop: a session that cannot call the todo tool cannot
-			// satisfy a nudge, so asking it to continue is only noise.
-			const reason = "stopped: no todo tool in this session";
-			if (state.reason !== reason) {
-				state.reason = reason;
-				ctx.ui?.notify?.(`todo-loop: ${reason}`, "info");
-			}
-			return undefined;
-		}
 		if (isDisabled(ctx) || state.paused) {
 			// No hook state is maintained while the loop is off. A block's own turn that ends
 			// here can never be consumed later, so forget the exemption rather than let it
 			// swallow the next genuine wake.
 			state.waitingJustSet = false;
+			return undefined;
+		}
+		if (!hasTodoTool()) {
+			// No list to drive means no loop: a session that cannot call the todo tool cannot
+			// satisfy a nudge, so asking it to continue is only noise. The exemption is dropped
+			// for the same reason as above — a block's own turn that ends here must not swallow
+			// the first genuine wake once the tool appears.
+			state.waitingJustSet = false;
+			const reason = "stopped: no todo tool in this session";
+			if (state.reason !== reason) {
+				state.reason = reason;
+				ctx.ui?.notify?.(`todo-loop: ${reason}`, "info");
+			}
 			return undefined;
 		}
 
@@ -510,15 +513,15 @@ export default function todoLoop(pi: any, options: TodoLoopOptions = {}): void {
 			const waitingNow = state.waiting !== null && state.waiting.anchor === snapshot.anchor;
 			const mode = isDisabled(ctx)
 				? "DISABLED (kill-switch present)"
-				: !hasTodoTool()
-					? "inert (the todo tool is not in this session's tool list)"
 				: state.paused
 					? "PAUSED"
-					: waitingNow
-						? "waiting (your reply, or whatever it is waiting for, resumes the loop)"
-						: state.reason.startsWith("stopped:")
-							? "stopped (your next message restarts the count)"
-							: "active";
+					: !hasTodoTool()
+						? "inert (the todo tool is not in this session's tool list)"
+							: waitingNow
+							? "waiting (your reply, or whatever it is waiting for, resumes the loop)"
+							: state.reason.startsWith("stopped:")
+								? "stopped (your next message restarts the count)"
+								: "active";
 			ctx.ui?.notify?.(
 				[
 					`todo-loop ${mode}`,

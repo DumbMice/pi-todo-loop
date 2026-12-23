@@ -121,7 +121,7 @@ invisibly either.
 |---|---|
 | `continuing: 2 tasks still open, continue 1` | working as intended (`continue 1/12` when `maxRounds` is set) |
 | `stopped: list is clear` | every remaining task is `completed`; a list whose tasks are all `deleted` reports `no list` instead |
-| `stopped: no list` | no recognised todo state on the branch — see the five causes below |
+| `stopped: no list` | no recognised todo state on the branch — see the three causes below |
 | `stopped: no todo tool in this session` | the session's active tool list has no `todo`: a delegated subagent with a strict allowlist, for example. The loop is inert there, even when the branch carries an inherited list |
 | `waiting: waiting on Dana's review` | the agent called `todo_loop_block`; your reply, or a wake, resumes |
 | `stopped: 12 continuations used, 2 tasks still open` | the budget is spent; `, no todo change for N replies` means it worked without updating the list, `, the agent may need you` means it stopped on a bare stall |
@@ -152,15 +152,17 @@ Two deviations follow from it:
   reader serves the list as of that change. Reading an errored `todo` call as "list clear" would be
   worse.
 
-`no list` therefore has five causes: the model never called the `todo` tool in this session, no todo
-tool installed, a tool that is not named `todo`, a shape this extension does not recognise, or every
-task `deleted`.
+`no list` therefore has three causes: the model never called the `todo` tool in this session, a shape
+this extension does not recognise, or every task `deleted`. A session whose active tool list has no
+`todo` never reaches this point — it stops one step earlier, with `stopped: no todo tool in this
+session`.
 
 ## Scope
 
-- **A delegated child session runs its own loop.** Each session has its own list and counters, so a
-  subagent that loads this extension can continue independently of its parent; markers do not
-  interleave, but the work can.
+- **A delegated child session runs its own loop only if it has the todo tool.** Each session has its
+  own counters, so a subagent that can call `todo` may continue independently of its parent; markers do
+  not interleave, but the work can. A child whose tool allowlist drops `todo` is inert
+  (`stopped: no todo tool in this session`) even though its forked branch carries the parent's list.
 - **`/todoloop` needs an interactive session.** In `pi -p` and `--mode json` the loop runs, but there is
   no UI for the status or the stop notification; the only signal is the marker count in the session
   file and the model's final message.

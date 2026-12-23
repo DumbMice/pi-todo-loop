@@ -24,8 +24,11 @@ export interface Harness {
 	>;
 	/** Tools the extension registered, by name — `todo_loop_block` lives here. */
 	tools: Record<string, any>;
-	/** What `pi.getActiveTools()` reports — set `list` to drop `todo` for a subagent. */
-	activeTools: { list: string[] };
+	/**
+	 * What `pi.getActiveTools()` reports. Set `list` to drop `todo` for a subagent (or to a
+	 * non-array to test the unknown shape), `report: false` to return undefined, `throws` to throw.
+	 */
+	activeTools: { list: unknown; report: boolean; throws: boolean };
 	notices: string[];
 	ctx: any;
 	options: { dir: string; configPath: string; killSwitchGlobal: string; killSwitchLocal: string };
@@ -68,10 +71,17 @@ export function harness(branch: unknown[], config?: Record<string, unknown>): Ha
 	const handlers: Record<string, Handler[]> = {};
 	const commands: Harness["commands"] = {};
 	const tools: Record<string, any> = {};
-	const activeTools = { list: ["read", "bash", "todo"] };
+	const activeTools: { list: unknown; report: boolean; throws: boolean } = {
+		list: ["read", "bash", "todo"],
+		report: true,
+		throws: false,
+	};
 
 	const pi = {
-		getActiveTools: () => activeTools.list,
+		getActiveTools: () => {
+			if (activeTools.throws) throw new Error("getActiveTools failed");
+			return activeTools.report ? activeTools.list : undefined;
+		},
 		on(name: string, handler: Handler) {
 			(handlers[name] ??= []).push(handler);
 		},

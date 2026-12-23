@@ -123,6 +123,11 @@ adding a `CHANGELOG.md` line — all in the same commit.
 - **The newer of the two shapes wins.** Custom entry and toolResult fallback are compared by branch
   position, not by type preference; preference by type would serve a stale list forever if the tool
   stopped writing custom entries partway through a session.
+- **No todo tool in the session, no loop.** A delegated subagent gets a strict tool allowlist that
+  drops `todo` while its forked branch still carries the parent's list, so it can never satisfy a
+  nudge — one child collected 335 of them. `turn_end` asks `pi.getActiveTools()` first and stays
+  inert (`stopped: no todo tool in this session`) when `todo` is absent. An older host without
+  `getActiveTools` counts as present: unknown is never "disabled".
 - **No runtime dependencies.** The only imports are `node:` builtins. Argument validation, config
   parsing and rendering are hand-written for that reason.
 - **Fail soft at the boundary.** Parsing a branch, a config file or an entry never throws: malformed
@@ -183,6 +188,10 @@ introduces an edge.
 | the block's tool turn costs no round, and no marker is written after it | `state machine: the block call's tool turn costs no round, and the settle after it stops` |
 | a model-authored reason is flattened and bounded | `a reason is flattened to one line and bounded` |
 | the kill switch silences the block tool too | `the kill switch also silences todo_loop_block` |
+| a session without the todo tool is never nudged, even with an inherited list; the loop is inert until the tool returns | `a session without the todo tool is never nudged, even with an inherited list open`, `state machine: without the todo tool the loop is inert even with an inherited list open`, `state machine: regaining the todo tool resumes the loop`, `a session without the todo tool is never continued and spends no round` |
+| an unknown tool list (old host, non-array, throwing) keeps the loop running | `an unknown tool list keeps the normal behaviour` |
+| a disabled or paused session stays silent even without the todo tool | `a disabled or paused session stays silent even without the todo tool` |
+| a toolless turn does not strand the block exemption | `a block whose own turn lands without the todo tool still ends on the wake` |
 | the block tool declares a prompt snippet and a self-naming guideline, so pi lists it in `<tools>`/`<rules>` | `the block tool declares a prompt snippet and a self-naming guideline` |
 | a paused loop refuses the block tool and stays silent | `a paused loop refuses todo_loop_block and stays silent` |
 | Tab completion offers exactly the arguments the parser accepts, and only the first word | `/todoloop Tab completion is registered and filters the argument by prefix`, `/todoloop completes only arguments its parser accepts` |

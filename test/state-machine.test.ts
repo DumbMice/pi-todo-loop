@@ -38,7 +38,8 @@ type Step =
 	| { do: "reset" }
 	| { do: "killSwitch"; on: boolean }
 	| { do: "clear" }
-	| { do: "block"; reason?: string };
+	| { do: "block"; reason?: string }
+	| { do: "todoTool"; on: boolean };
 
 interface Expected {
 	continuations: number;
@@ -134,6 +135,9 @@ async function play(h: Harness, step: Step): Promise<StepResult> {
 			return { continued: false, markers: 0, hints: 0 };
 		case "block":
 			await callTool(h, "todo_loop_block", { reason: step.reason ?? "waiting on a review" });
+			return { continued: false, markers: 0, hints: 0 };
+		case "todoTool":
+			h.activeTools.list = step.on ? ["read", "bash", "todo"] : ["read", "bash"];
 			return { continued: false, markers: 0, hints: 0 };
 	}
 }
@@ -312,6 +316,30 @@ const SCENARIOS: Scenario[] = [
 	{
 		name: "a block whose own turn lands while paused still ends on the wake",
 		steps: [{ do: "block" }, { do: "pause" }, { do: "tool" }, { do: "resume" }, { do: "tool" }, { do: "settle" }],
+		expect: {
+			continuations: 1,
+			markers: 1,
+			rounds: 1,
+			stale: 0,
+			reason: /still open, continue 1/,
+			mode: /active/,
+		},
+	},
+	{
+		name: "without the todo tool the loop is inert even with an inherited list open",
+		steps: [{ do: "todoTool", on: false }, { do: "settle" }, { do: "settle" }, { do: "settle" }],
+		expect: {
+			continuations: 0,
+			markers: 0,
+			rounds: 0,
+			stale: 0,
+			reason: /stopped: no todo tool in this session/,
+			mode: /inert/,
+		},
+	},
+	{
+		name: "regaining the todo tool resumes the loop",
+		steps: [{ do: "todoTool", on: false }, { do: "settle" }, { do: "todoTool", on: true }, { do: "settle" }],
 		expect: {
 			continuations: 1,
 			markers: 1,
