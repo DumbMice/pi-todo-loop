@@ -10,7 +10,7 @@ All notable changes to this project are documented here. The format follows
 
 - The toolless guard ran before the kill-switch and pause check, so an extension the user had
   switched off could still notify and overwrite `state.reason`. It now sits behind that check.
-- The guard also dropped `waitingJustSet`, so a block whose own turn ended in a session without
+- The guard now also drops `waitingJustSet`, so a block whose own turn ended in a session without
   `todo` no longer strands the exemption and swallows the first wake after the tool returns.
 - `/todoloop` reported `inert` ahead of `PAUSED`; paused now wins.
 - Documentation the guard had made false: a delegated child runs its own loop only when it has the

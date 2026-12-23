@@ -28,7 +28,7 @@ export interface Harness {
 	 * What `pi.getActiveTools()` reports. Set `list` to drop `todo` for a subagent (or to a
 	 * non-array to test the unknown shape), `report: false` to return undefined, `throws` to throw.
 	 */
-	activeTools: { list: unknown; report: boolean; throws: boolean };
+	activeTools: { list: unknown; report: boolean; throws: boolean; missing: boolean };
 	notices: string[];
 	ctx: any;
 	options: { dir: string; configPath: string; killSwitchGlobal: string; killSwitchLocal: string };
@@ -71,16 +71,20 @@ export function harness(branch: unknown[], config?: Record<string, unknown>): Ha
 	const handlers: Record<string, Handler[]> = {};
 	const commands: Harness["commands"] = {};
 	const tools: Record<string, any> = {};
-	const activeTools: { list: unknown; report: boolean; throws: boolean } = {
+	const activeTools: { list: unknown; report: boolean; throws: boolean; missing: boolean } = {
 		list: ["read", "bash", "todo"],
 		report: true,
 		throws: false,
+		missing: false,
 	};
 
 	const pi = {
-		getActiveTools: () => {
-			if (activeTools.throws) throw new Error("getActiveTools failed");
-			return activeTools.report ? activeTools.list : undefined;
+		get getActiveTools() {
+			if (activeTools.missing) return undefined;
+			return () => {
+				if (activeTools.throws) throw new Error("getActiveTools failed");
+				return activeTools.report ? activeTools.list : undefined;
+			};
 		},
 		on(name: string, handler: Handler) {
 			(handlers[name] ??= []).push(handler);

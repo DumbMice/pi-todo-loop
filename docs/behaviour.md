@@ -152,8 +152,8 @@ Two deviations follow from it:
   reader serves the list as of that change. Reading an errored `todo` call as "list clear" would be
   worse.
 
-`no list` therefore has three causes: the model never called the `todo` tool in this session, a shape
-this extension does not recognise, or every task `deleted`. A session whose active tool list has no
+`no list` therefore has three causes: the model never called the `todo` tool in this session, the list
+exists but is empty (cleared, or every task `deleted`), or a shape this extension does not recognise. A session whose active tool list has no
 `todo` never reaches this point — it stops one step earlier, with `stopped: no todo tool in this
 session`.
 

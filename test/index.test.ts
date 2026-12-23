@@ -781,14 +781,15 @@ test("a session without the todo tool is never continued and spends no round", a
 });
 
 test("an unknown tool list keeps the normal behaviour", async () => {
-	// `undefined` on a host without getActiveTools, a non-array, or a throw: all mean "cannot
+	// A host without getActiveTools, one that returns undefined, a non-array, or a throw: all mean "cannot
 	// tell", which must be "assume present". Treating any of them as absent would silently
 	// disable the loop on an older or odd host.
 	const settle = { outcome: "completed", toolResults: [], entries: [] };
 	for (const setup of [
 		(h: any) => { h.activeTools.report = false; },
-		(h: any) => { h.activeTools.list = "todo"; },
+		(h: any) => { h.activeTools.list = {}; },
 		(h: any) => { h.activeTools.throws = true; },
+		(h: any) => { h.activeTools.missing = true; },
 	] as const) {
 		const h = harness(branchWith([task(1, "pending")]));
 		setup(h);
@@ -797,7 +798,7 @@ test("an unknown tool list keeps the normal behaviour", async () => {
 	}
 });
 
-test("a disabled or paused session stays silent even without the todo tool", async () => {
+test("a disabled session stays silent even without the todo tool", async () => {
 	// The kill switch is checked before every decision, and a disabled extension never
 	// notifies. The toolless guard must sit behind that check, not in front of it.
 	const h = harness(branchWith([task(1, "pending")]));
@@ -808,7 +809,20 @@ test("a disabled or paused session stays silent even without the todo tool", asy
 	assert.equal(h.notices.length, 0, "a disabled extension does not speak");
 
 	await h.commands.todoloop.handler("", h.ctx);
-	assert.match(h.notices.at(-1) as string, /DISABLED/, "and the header still says why");
+	assert.match(h.notices.at(-1) as string, /^todo-loop DISABLED/, "and the header still says why");
+});
+
+test("a paused session stays silent and reports PAUSED, not inert, without the todo tool", async () => {
+	const h = harness(branchWith([task(1, "pending")]));
+	h.activeTools.list = ["read", "bash"];
+	await h.commands.todoloop.handler("pause", h.ctx);
+	const afterPause = h.notices.length;
+
+	assert.equal(await run(h, "turn_end", { outcome: "completed", toolResults: [], entries: [] }), undefined);
+	assert.equal(h.notices.length, afterPause, "the toolless guard must not speak over a paused loop");
+
+	await h.commands.todoloop.handler("", h.ctx);
+	assert.match(h.notices.at(-1) as string, /^todo-loop PAUSED/, "paused outranks inert in the header");
 });
 
 test("a block whose own turn lands without the todo tool still ends on the wake", async () => {

@@ -517,7 +517,7 @@ export default function todoLoop(pi: any, options: TodoLoopOptions = {}): void {
 					? "PAUSED"
 					: !hasTodoTool()
 						? "inert (the todo tool is not in this session's tool list)"
-							: waitingNow
+						: waitingNow
 							? "waiting (your reply, or whatever it is waiting for, resumes the loop)"
 							: state.reason.startsWith("stopped:")
 								? "stopped (your next message restarts the count)"
