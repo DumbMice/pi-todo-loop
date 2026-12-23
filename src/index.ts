@@ -14,7 +14,7 @@
  *
  *   - A `turn_end` continuation must leave the final message role != assistant,
  *     so one entry is mandatory (`_buildBoundaryContext().canContinue` in pi
- *     1.8.0). We append a `custom_message` with `display: false`.
+ *     1.11.0). We append a `custom_message` with `display: false`.
  *   - Markers are never added to a request by this extension, and are only removed
  *     when one would sit next to a human message. A marker at the tail is the nudge.
  *   - pi's non-assistant requirement binds the *persisted projection* checked at
@@ -37,7 +37,7 @@ import { readSnapshot } from "./state.ts";
  * No pi type import on purpose: the extension is loaded by pi and the type
  * package would otherwise need to be a dependency, for one signature.
  */
-export const PI_API_SNAPSHOT = "1.8.0";
+export const PI_API_SNAPSHOT = "1.11.0";
 
 /** The part of `ExtensionContext` this extension reads. */
 interface SessionContext {
@@ -144,6 +144,23 @@ export default function todoLoop(pi: any, options: TodoLoopOptions = {}): void {
 	const configPath = options.configPath ?? CONFIG_PATH;
 	const killSwitchGlobal = options.killSwitchGlobal ?? KILL_SWITCH_GLOBAL;
 	const killSwitchLocal = options.killSwitchLocal ?? ".pi/todo-loop-off";
+
+	/**
+	 * Whether this session actually has the todo tool. A delegated subagent gets a strict
+	 * tool allowlist that drops it; nudging a session to "use the todo tool" when it has none
+	 * is what produced 335 nudges in a child that could not touch the list. An older host
+	 * without `getActiveTools` counts as present — the loop's normal behaviour, not a silent
+	 * disable.
+	 */
+	const hasTodoTool = (): boolean => {
+		try {
+			const active = pi.getActiveTools?.();
+			if (Array.isArray(active)) return active.includes("todo");
+		} catch {
+			// fall through: unknown host, assume present
+		}
+		return true;
+	};
 
 	const isDisabled = (ctx: SessionContext): boolean => {
 		try {
@@ -294,6 +311,16 @@ export default function todoLoop(pi: any, options: TodoLoopOptions = {}): void {
 	});
 
 	pi.on("turn_end", async (event: any, ctx: SessionContext) => {
+		if (!hasTodoTool()) {
+			// No list to drive means no loop: a session that cannot call the todo tool cannot
+			// satisfy a nudge, so asking it to continue is only noise.
+			const reason = "stopped: no todo tool in this session";
+			if (state.reason !== reason) {
+				state.reason = reason;
+				ctx.ui?.notify?.(`todo-loop: ${reason}`, "info");
+			}
+			return undefined;
+		}
 		if (isDisabled(ctx) || state.paused) {
 			// No hook state is maintained while the loop is off. A block's own turn that ends
 			// here can never be consumed later, so forget the exemption rather than let it
@@ -483,6 +510,8 @@ export default function todoLoop(pi: any, options: TodoLoopOptions = {}): void {
 			const waitingNow = state.waiting !== null && state.waiting.anchor === snapshot.anchor;
 			const mode = isDisabled(ctx)
 				? "DISABLED (kill-switch present)"
+				: !hasTodoTool()
+					? "inert (the todo tool is not in this session's tool list)"
 				: state.paused
 					? "PAUSED"
 					: waitingNow

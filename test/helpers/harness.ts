@@ -24,6 +24,8 @@ export interface Harness {
 	>;
 	/** Tools the extension registered, by name — `todo_loop_block` lives here. */
 	tools: Record<string, any>;
+	/** What `pi.getActiveTools()` reports — set `list` to drop `todo` for a subagent. */
+	activeTools: { list: string[] };
 	notices: string[];
 	ctx: any;
 	options: { dir: string; configPath: string; killSwitchGlobal: string; killSwitchLocal: string };
@@ -47,7 +49,7 @@ export function branchWith(tasks: unknown[]): unknown[] {
 
 /**
  * A marker as pi projects it into `event.messages`: a `custom_message` entry arrives
- * with `role: "custom"`, not `role: "user"` (`createCustomMessage` in pi 1.8.0).
+ * with `role: "custom"`, not `role: "user"` (`createCustomMessage` in pi 1.11.0).
  * Using the real shape is what makes the alternation tests able to fail.
  */
 export const marker = (): Record<string, unknown> => ({
@@ -66,8 +68,10 @@ export function harness(branch: unknown[], config?: Record<string, unknown>): Ha
 	const handlers: Record<string, Handler[]> = {};
 	const commands: Harness["commands"] = {};
 	const tools: Record<string, any> = {};
+	const activeTools = { list: ["read", "bash", "todo"] };
 
 	const pi = {
+		getActiveTools: () => activeTools.list,
 		on(name: string, handler: Handler) {
 			(handlers[name] ??= []).push(handler);
 		},
@@ -93,7 +97,7 @@ export function harness(branch: unknown[], config?: Record<string, unknown>): Ha
 	};
 
 	todoLoop(pi, options);
-	return { branch, handlers, commands, tools, notices, ctx, options };
+	return { branch, handlers, commands, tools, notices, ctx, options, activeTools };
 }
 
 /** Call a registered tool the way pi does: (toolCallId, params, signal, onUpdate, ctx). */

@@ -54,6 +54,7 @@ It stops for one of these reasons, and `/todoloop` always says which:
 | the model stopped to wait | `waiting: waiting on Dana's review` — it called `todo_loop_block`, for a person or for work it started; your reply, or the agent working again when that work wakes it, resumes the loop |
 | a configured cap is reached | `stopped: 12 continuations used, 3 tasks still open` — only when `maxRounds` is set; if it ends with `the agent may need you`, ask what it is waiting on |
 | it never had a list | `stopped: no list` — the model has not called the todo tool in this session |
+| it has no todo tool | `stopped: no todo tool in this session` — the session's tool list has no `todo`, as in a delegated subagent with a strict allowlist; nothing is nudged |
 | the turn failed | `stopped: turn outcome was error` — the provider failed, or you aborted it |
 
 ## When it helps
@@ -170,12 +171,12 @@ hidden continuation entries.
 
 ## Requirements
 
-- **pi 1.8.0** (tested; needs the `turn_end` boundary).
+- **pi 1.11.0** (tested; needs the `turn_end` boundary).
 - **A todo tool** named `todo` that stores its list in the session — tested with
   `@juicesharp/rpiv-todo` 2.15.0.
 - **Node 22.19+**, the floor pi itself requires. The extension has no dependencies.
 
-Last verified 2026-12-07; the exact table and what was checked is in
+Last verified 2026-12-23; the exact table and what was checked is in
 [docs/pi-api-alignment.md](docs/pi-api-alignment.md).
 
 Install only one continuation extension: a second one that also requests turns doubles every

@@ -4,6 +4,26 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- A session whose active tool list has no `todo` is no longer nudged. A delegated subagent
+  inherits the parent's branch — including the parent's todo state — but the `worker` agent's
+  strict tool allowlist drops the `todo` tool, so the child could never satisfy a nudge: one
+  child collected 335 nudges and its sibling 449, replying "The parent session owns any remaining
+  todo updates" 305 times while the parent waited on it. The loop now checks
+  `pi.getActiveTools()` and stops with `stopped: no todo tool in this session`; `/todoloop` says
+  it is inert. Six forked sessions on this machine had 78–767 nudges from the same cause.
+
+### Changed
+
+- Verified against **pi 1.11.0** and **pi-subagents 0.91.0**. No breaking change reaches this
+  package: 1.9–1.11 changed the `getShellConfig()` command transport, `SessionManager.open()`'s
+  default directory, the OpenRouter image API name and codemode `reachesTools` — none is a surface
+  it uses. Checked live on 1.11.0: a two-task run wrote both files and closed both with no nudges;
+  an agent told only that "a review is running" blocked once and stopped.
+
 ## [0.4.2] - 2026-12-07
 
 ### Changed

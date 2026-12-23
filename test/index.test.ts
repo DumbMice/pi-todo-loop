@@ -744,3 +744,21 @@ test("a block that ends while paused does not eat the next wake", async () => {
 	const resumed = await run(h, "turn_end", settle);
 	assert.equal(resumed?.continue, true, "the wake must resume the loop, not be eaten by the exemption");
 });
+
+test("a session without the todo tool is never nudged, even with an inherited list open", async () => {
+	// The delegated-subagent case: a fork carries the parent's todo state, and the worker
+	// allowlist drops the todo tool, so the child can never satisfy a nudge. One such child
+	// collected 335 nudges before this guard existed.
+	const h = harness(branchWith([task(1, "in_progress"), task(2, "pending")]));
+	h.activeTools.list = ["read", "bash", "edit", "write"];
+	const settle = { outcome: "completed", toolResults: [], entries: [] };
+
+	assert.equal(await run(h, "turn_end", settle), undefined, "no continuation without the tool");
+	await h.commands.todoloop.handler("", h.ctx);
+	assert.match(h.notices.at(-1) as string, /stopped: no todo tool in this session/);
+
+	// And when the tool is there, the same branch still drives the loop.
+	h.activeTools.list.push("todo");
+	const withTool = await run(h, "turn_end", settle);
+	assert.equal(withTool?.continue, true, "the guard is the tool list, nothing else");
+});

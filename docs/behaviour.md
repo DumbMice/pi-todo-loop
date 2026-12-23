@@ -122,6 +122,7 @@ invisibly either.
 | `continuing: 2 tasks still open, continue 1` | working as intended (`continue 1/12` when `maxRounds` is set) |
 | `stopped: list is clear` | every remaining task is `completed`; a list whose tasks are all `deleted` reports `no list` instead |
 | `stopped: no list` | no recognised todo state on the branch — see the five causes below |
+| `stopped: no todo tool in this session` | the session's active tool list has no `todo`: a delegated subagent with a strict allowlist, for example. The loop is inert there, even when the branch carries an inherited list |
 | `waiting: waiting on Dana's review` | the agent called `todo_loop_block`; your reply, or a wake, resumes |
 | `stopped: 12 continuations used, 2 tasks still open` | the budget is spent; `, no todo change for N replies` means it worked without updating the list, `, the agent may need you` means it stopped on a bare stall |
 | `stopped: turn outcome was error` / `aborted` | the provider failed, or you aborted the turn |
