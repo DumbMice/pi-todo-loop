@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.5] - 2026-12-30
+
+### Fixed
+
+- `/todoloop` now shows zero continuations and zero unchanged replies for a new user message,
+  even when the agent immediately blocks or the loop is paused. Previously it could show the
+  previous message’s counts. Blocking on the same message preserves both counts. The fix changes
+  reporting only, leaving continuation decisions and limits unchanged.
+
 ## [0.4.4] - 2026-12-23
 
 ### Fixed
@@ -296,4 +305,5 @@ Initial release.
 [0.4.2]: https://github.com/DumbMice/pi-todo-loop/releases/tag/v0.4.2
 [0.4.3]: https://github.com/DumbMice/pi-todo-loop/releases/tag/v0.4.3
 [0.4.4]: https://github.com/DumbMice/pi-todo-loop/releases/tag/v0.4.4
-[Unreleased]: https://github.com/DumbMice/pi-todo-loop/compare/v0.4.4...HEAD
+[0.4.5]: https://github.com/DumbMice/pi-todo-loop/releases/tag/v0.4.5
+[Unreleased]: https://github.com/DumbMice/pi-todo-loop/compare/v0.4.5...HEAD
