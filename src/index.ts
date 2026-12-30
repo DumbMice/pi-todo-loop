@@ -218,7 +218,7 @@ export default function todoLoop(pi: any, options: TodoLoopOptions = {}): void {
 		name: "todo_loop_block",
 		label: "Block the todo loop",
 		description:
-			"Stop the automatic continuation loop because you cannot proceed on your own: either you need a person — a decision, a review, a credential, information only they have — or you are waiting on work you already started, such as a background subagent or a long job. Say what you are waiting for: the human sees it, and the loop resumes when they reply or when that work wakes you. Use it only when continuing would mean inventing work.",
+			"Pause only when you need a person or are waiting on work you already started and continuing would mean inventing work. The human sees your reason. Their reply or a wake from that work resumes the loop.",
 		// Without a snippet pi leaves the tool out of the prompt's `<tools>` summary; it is
 		// still in the request's tool array, but a model reading the prompt summary does not
 		// see the exit until the nudge names it. The exit must not be hidden that way.
