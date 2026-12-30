@@ -36,6 +36,39 @@ test("stops when there is no list at all", () => {
 	assert.match(decision.reason, /no list/);
 });
 
+test("an active goal verifies only when it has no open tasks", () => {
+	const working = decide(input({ activeGoalId: 1 }));
+	assert.equal(working.continue, true);
+	assert.equal(working.verifyGoal, false);
+	for (const taskCount of [0, 1]) {
+		const decision = decide(input({ activeGoalId: 1, openCount: 0, taskCount, toolResultCount: 0 }));
+		assert.equal(decision.continue, true);
+		assert.equal(decision.verifyGoal, true);
+		assert.match(decision.reason, /goal verification pending/);
+	}
+});
+
+test("goal verification respects failures and the cap after anchor reset", () => {
+	const goal = input({
+		activeGoalId: 1,
+		openCount: 0,
+		taskCount: 0,
+		signature: "goal:1;",
+		toolResultCount: 0,
+		config: { maxRounds: 1 },
+		state: { ...initialState(), rounds: 1, anchor: "user-1" },
+	});
+	const capped = decide(goal);
+	assert.equal(capped.continue, false);
+	assert.match(capped.reason, /1 continuation used, goal verification pending/);
+	for (const outcome of ["error", "aborted"]) {
+		const failed = decide({ ...goal, anchor: "new", outcome });
+		assert.equal(failed.continue, false);
+		assert.equal(failed.next.rounds, 0);
+	}
+	assert.equal(decide({ ...goal, anchor: "new" }).continue, true);
+});
+
 test("never continues on an error or aborted turn", () => {
 	for (const outcome of ["error", "aborted"]) {
 		const decision = decide(input({ outcome }));

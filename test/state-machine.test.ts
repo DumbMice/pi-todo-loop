@@ -30,6 +30,7 @@ type Step =
 	| { do: "settle" }
 	| { do: "tool" }
 	| { do: "edit"; tasks: unknown[] }
+	| { do: "goal"; tasks: unknown[] }
 	| { do: "human" }
 	| { do: "error" }
 	| { do: "aborted" }
@@ -111,6 +112,10 @@ async function play(h: Harness, step: Step): Promise<StepResult> {
 		case "edit":
 			setTasks(h, step.tasks);
 			return fromTurnEnd(await run(h, "turn_end", { outcome: "completed", toolResults: [], entries: [] }));
+		case "goal":
+			h.activeTools.list = ["todo", "goal"];
+			setTasks(h, step.tasks, [{ id: 1, status: "active", subject: "ship" }]);
+			return { continued: false, markers: 0, hints: 0 };
 		case "human":
 			setHuman(h);
 			return { continued: false, markers: 0, hints: 0 };
@@ -171,6 +176,24 @@ async function playAll(scenario: Scenario): Promise<Outcome> {
 }
 
 const SCENARIOS: Scenario[] = [
+	{
+		name: "goal verification shares the task budget and a tool turn costs nothing",
+		config: { maxRounds: 2 },
+		steps: [
+			{ do: "goal", tasks: [{ ...task(1, "pending"), goalId: 1 }] }, { do: "settle" },
+			{ do: "goal", tasks: [{ ...task(1, "completed"), goalId: 1 }] }, { do: "tool" },
+			{ do: "settle" }, { do: "settle" },
+		],
+		expect: { continuations: 2, markers: 2, rounds: 2, stale: 1, reason: /2 continuations used, goal verification pending/, mode: /stopped/ },
+	},
+	{
+		name: "goal verification honours a block until a new human message",
+		steps: [
+			{ do: "goal", tasks: [] }, { do: "settle" }, { do: "block" }, { do: "tool" },
+			{ do: "settle" }, { do: "human" }, { do: "settle" },
+		],
+		expect: { continuations: 2, markers: 2, rounds: 1, stale: 0, reason: /goal verification pending, continue 1/, mode: /active/ },
+	},
 	{
 		name: "a new message that immediately blocks reports fresh counters",
 		steps: [{ do: "settle" }, { do: "settle" }, { do: "human" }, { do: "tool" }, { do: "block" }, { do: "tool" }, { do: "settle" }],

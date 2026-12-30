@@ -128,12 +128,12 @@ export async function run(h: Harness, event: string, payload: any): Promise<any>
 }
 
 /** Append a task-state snapshot to the branch, as a real todo tool call would. */
-export function setTasks(h: Harness, tasks: unknown[]): void {
+export function setTasks(h: Harness, tasks: unknown[], goals?: unknown[]): void {
 	h.branch.push({
 		type: "custom",
 		customType: "rpiv-todo-state",
 		id: `todo-${h.branch.length}`,
-		data: { tasks },
+		data: { tasks, goals },
 	});
 }
 

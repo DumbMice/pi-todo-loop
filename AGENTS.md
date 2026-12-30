@@ -67,8 +67,8 @@ adding a `CHANGELOG.md` line — all in the same commit.
 
 - **A `todo`-only clear is announced, not policed.** The loop's success and failure states are the same
   observable; a warning is the most it may do about it.
-- **The extension never writes task text into a request.** The list reaches the model only through
-  the `todo` tool's own results. Nothing here renders a subject, a status or an id, so there is no
+- **The extension never writes task or goal text into a request.** The model reads state through
+  the `todo` and `goal` tools' own results. Nothing here renders a subject, a status or an id, so there is no
   escaping to get wrong and no way for a task subject to forge an instruction. Keep it that way: a
   future "show the list in the prompt" feature reintroduces the whole sanitiser.
 - **The `context` hook may remove a marker and must never add anything.** A marker is dropped when
@@ -77,11 +77,11 @@ adding a `CHANGELOG.md` line — all in the same commit.
   would leave the continuation ending on an assistant turn, which pi refuses to continue from. The
   test `no returned request ever contains two adjacent user-role messages` is the general statement;
   if you change the filter, run it first.
-- **The marker body is one of two constants** — `MARKER_BODY` (plain) and `MARKER_BODY_HINT` (plain
-  plus the `todo_loop_block` clause), both in `src/index.ts`. A third variant is a design decision, not
-  a convenience. Neither carries a round counter, because a persisted marker must not claim the loop is
-  on round `n` long after that chain ended. Counters live in memory and are reported by `/todoloop`.
-- **The only *variable* agent-facing text is the nudge.** One of two fixed sentences, appended once
+- **The marker body is one of three constants** in `src/index.ts`: `MARKER_BODY` (plain),
+  `MARKER_BODY_HINT` (plain plus the `todo_loop_block` clause), and `MARKER_BODY_VERIFY` (check the
+  active goal, always offering the block tool). None carries a round counter: a marker must not claim
+  the loop is on round `n` after that chain ended. Counters live in memory and are reported by `/todoloop`.
+- **The only *variable* agent-facing text is the nudge.** One of three fixed messages, appended once
   per continuation. No state block, no reminder, no per-request rewrite: the list is the agent's to
   read with the todo tool. The tool declaration (`todo_loop_block`) is constant and carries no task
   state, but it is in every request — count it in cost claims: the declaration plus the one-line
@@ -106,11 +106,12 @@ adding a `CHANGELOG.md` line — all in the same commit.
   one also records the stop. Tool turns already cause pi's next request, so they must not consume a
   round; because they are work, the stop right after one is not asked about, and the stop after that is.
 - **Nothing stops the loop for being quiet.** There is no strike limit: `settleRun === 2` decides when
-  the nudge names `todo_loop_block` — the second consecutive stop with no work between them and no list
+  the task nudge names `todo_loop_block` — the second consecutive stop with no work between them and no list
   change, once per run of settles, the one shape the question answers. A blocked agent and a lazy
-  one are indistinguishable from here, so the agent is asked rather than judged; the only stops are a
-  clear list, a configured round cap, an error, the agent's `todo_loop_block`, and your own pause or
-  kill switch. There is no cap by default, so a stall that never resolves warns every tenth settle
+  one are indistinguishable from here, so the agent is asked rather than judged. With the required
+  tools present, stops are a clear standalone list with no active goal, a cap, an error,
+  `todo_loop_block`, and your pause or kill switch. There is no cap by default, so a stall that
+  never resolves warns every tenth settle
   instead of ending the run.
 - **A stop keeps the counters; only a new human message resets them.** Clearing `rounds` / `staleSettles` on
   stop re-arms a full budget on the next `turn_end` under the same anchor (another extension's
@@ -120,15 +121,20 @@ adding a `CHANGELOG.md` line — all in the same commit.
 - **Open means "not finished".** `CLOSED_STATUSES` is an exclusion list (`completed`, `deleted`), not an
   allow-list: a status the todo tool adds later must not make a task vanish and the loop report the
   list clear while work remains.
-- **The newer of the two shapes wins.** Custom entry and toolResult fallback are compared by branch
+- **Count one scope.** Only tasks linked to the active goal count; without one only standalone tasks
+  count. An active goal with no open tasks needs verification, even without a list. This spends the
+  same budget; the goal id changes the signature, not the anchor. Both `todo` and `goal` must be
+  explicitly available for either phase of an active goal.
+- **The newer of the two task arrays wins.** Custom entry and toolResult fallback are compared by branch
   position, not by type preference; preference by type would serve a stale list forever if the tool
-  stopped writing custom entries partway through a session.
+  stopped writing custom entries partway through a session. Only the latest valid custom snapshot
+  supplies goal scope, regardless of which shape supplies the tasks.
 - **No todo tool in the session, no loop.** A delegated subagent gets a strict tool allowlist that
   drops `todo` while its forked branch still carries the parent's list, so it can never satisfy a
   nudge — one child collected 335 of them. after the kill-switch and pause check, `turn_end` asks
   `pi.getActiveTools()` and stays inert (`stopped: no todo tool in this session`) when `todo` is
   absent. An older host without
-  `getActiveTools` counts as present: unknown is never "disabled".
+  `getActiveTools` counts as present for standalone work only.
 - **No runtime dependencies.** The only imports are `node:` builtins. Argument validation, config
   parsing and rendering are hand-written for that reason.
 - **Fail soft at the boundary.** Parsing a branch, a config file or an entry never throws: malformed
@@ -151,7 +157,10 @@ introduces an edge.
 
 | Invariant | Pinned by |
 |---|---|
-| continues only while items are open | `continues while work is open and the turn did work`, `stops when the list is clear`, `stops when there is no list at all` |
+| goal scope follows the latest custom state, including with newer tool results | `only standalone tasks count without an active goal`, `only the active goal counts and switching empty goals changes the signature`, `a newer todo result updates tasks without losing the latest custom goal scope` |
+| active goals require both tools and verify even with no tasks | `active goals require both tools to be reported even with tasks open`, `an active goal verifies only when it has no open tasks`, `adding missing goal work returns to task nudges and completing the goal ends verification` |
+| verification uses one fixed marker and shares continuation safeguards | `goal verification is one constant hidden marker with the usual context filtering`, `goal verification respects failures and the cap after anchor reset`, `state machine: goal verification shares the task budget and a tool turn costs nothing`, `state machine: goal verification honours a block until a new human message`, `a stalled goal warns about verification rather than zero open tasks` |
+| standalone work continues only while items are open | `continues while work is open and the turn did work`, `stops when the list is clear`, `stops when there is no list at all` |
 | error and aborted outcomes never continue | `never continues on an error or aborted turn` |
 | the hint asks on the second consecutive stop, once per run of settles | `the hint asks exactly one stop after the last one`, `state machine: the block clause asks on the second consecutive stop, and once per run` |
 | a tool turn restarts the hint run, so a tool-heavy stall is still asked | `state machine: a tool turn restarts the clause run, so a tool-heavy stall is still asked` |
@@ -190,16 +199,16 @@ introduces an edge.
 | a model-authored reason is flattened and bounded | `a reason is flattened to one line and bounded` |
 | the kill switch silences the block tool too | `the kill switch also silences todo_loop_block` |
 | a session without the todo tool is never nudged, even with an inherited list; the loop is inert until the tool returns | `a session without the todo tool is never nudged, even with an inherited list open`, `state machine: without the todo tool the loop is inert even with an inherited list open`, `state machine: regaining the todo tool resumes the loop`, `a session without the todo tool is never continued and spends no round` |
-| an unknown tool list (missing API, undefined, non-array, throwing) keeps the loop running | `an unknown tool list keeps the normal behaviour` |
+| an unknown tool list (missing API, undefined, non-array, throwing) keeps the standalone loop running | `an unknown tool list keeps the normal behaviour` |
 | a disabled or paused session stays silent even without the todo tool, and PAUSED outranks inert | `a disabled session stays silent even without the todo tool`, `a paused session stays silent and reports PAUSED, not inert, without the todo tool` |
-| a toolless turn does not strand the block exemption | `a block whose own turn lands without the todo tool still ends on the wake` |
+| a tool wake ends the block even if the tool guard stops the block's own turn or the wake | `a block whose own turn lands without the todo tool still ends on the wake`, `a tool wake clears a verification block even when the tool lookup fails` |
 | the block tool declares a prompt snippet and a self-naming guideline, so pi lists it in `<tools>`/`<rules>` | `the block tool declares a prompt snippet and a self-naming guideline` |
 | a paused loop refuses the block tool and stays silent | `a paused loop refuses todo_loop_block and stays silent` |
 | Tab completion offers exactly the arguments the parser accepts, and only the first word | `/todoloop Tab completion is registered and filters the argument by prefix`, `/todoloop completes only arguments its parser accepts` |
 | an uncapped runaway warns every tenth no-progress settle | `an uncapped runaway warns every tenth settle that changes nothing` |
 | the warning counts replies since the list changed, not replies in a row | `the warning counts replies since the list changed, not replies in a row` |
 | emptying the list by deleting tasks warns; by completing them does not | `a list emptied by deleting its tasks is announced`, `a list emptied by ticking finished tasks is silent`, `an older tombstone does not make a completion look like a deletion` |
-| clearing the list with `clear` is announced, since nothing was completed | `a turn that clears the list with the todo clear action is announced` |
+| clear and deletion warnings compare open tasks only within the same scope | `switching task scopes does not announce a clear or deletion`, `clearing open tasks within the same goal is announced`, `a turn that clears the list with the todo clear action is announced` |
 | a stall clause that lands on the cap round is reported, not dropped | `a cap that lands on the bare stall names it in the reason` |
 | the next human message clears the block and the stale `last:` | `the human's next message clears the block` |
 | a continuation appends one hidden `custom_message` with a constant body and preserves prior proposals | `turn_end requests one turn with a hidden marker when work is open` |
@@ -246,9 +255,9 @@ Ranked by how easily a small change breaks them.
    tolerant of renamed fields (`content` vs `subject`) and of unusable ids, and keep `withUniqueIds` in
    `snapshotFrom` — it moves only synthetic or *colliding* ids, never a unique one the payload supplied,
    because that number is what the model must use to update the task.
-5. **Branch walking.** The reader stops once it holds a list in *either* shape and the anchor. It walks
-   newest-first, so a toolResult newer than the custom entry is already in hand; the extra walking is to
-   reach the anchor, which is older than the newest list entry. Breaking out on the list alone leaves
+5. **Branch walking.** Walk newest-first until the newest valid custom snapshot and the anchor are
+   both known, or the branch ends. A newer toolResult supplies the tasks but cannot tell us whether
+   a goal is active. Breaking out on the list alone leaves
    `anchor` empty, which makes every turn look like a new human message and re-arms the full budget each
    time.
 

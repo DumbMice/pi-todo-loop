@@ -5,7 +5,7 @@
  *
  *   context    drop a marker that would sit next to a human message, and
  *              nothing else: the prompt is never rewritten with task state
- *   turn_end   request another turn while tasks are open (uncapped unless maxRounds is
+ *   turn_end   continue open tasks or goal verification (uncapped unless maxRounds is
  *              set), and stop when the agent calls todo_loop_block
  *   todo_loop_block  the agent's "I cannot proceed on my own" signal: a person, or work it started
  *   /todoloop  status | pause | resume | reset   (the list is `COMMAND_INFO`; Tab completes it)
@@ -67,6 +67,10 @@ export const MARKER_BODY =
  */
 export const MARKER_BODY_HINT =
 	"Continue with the open todo tasks; use the todo tool to read and update the list. If you cannot proceed — you need a person, or you are waiting on work you started — call todo_loop_block with the reason. If the human's latest instruction says to stop or limits what to do, do that instead.";
+
+/** Verification always offers the exit, without embedding any goal or task data. */
+export const MARKER_BODY_VERIFY =
+	"Use goal({action: 'get'}) to read the active goal and check its acceptance criteria. Only if all are met, use the goal tool's 'complete' action with concrete evidence. Otherwise create missing todos for this goal with the todo tool, or call todo_loop_block with the reason if you need a person or are waiting on work you started. If the human's latest instruction says to stop or limits what to do, do that instead.";
 
 export const CONFIG_PATH = join(homedir(), ".pi/agent/todo-loop.json");
 const KILL_SWITCH_GLOBAL = join(homedir(), ".pi/agent/todo-loop-off");
@@ -145,21 +149,35 @@ export default function todoLoop(pi: any, options: TodoLoopOptions = {}): void {
 	const killSwitchGlobal = options.killSwitchGlobal ?? KILL_SWITCH_GLOBAL;
 	const killSwitchLocal = options.killSwitchLocal ?? ".pi/todo-loop-off";
 
-	/**
-	 * Whether this session actually has the todo tool. A delegated subagent gets a strict
-	 * tool allowlist that drops it; nudging a session to "use the todo tool" when it has none
-	 * is what produced 335 nudges in a child that could not touch the list. An older host
-	 * without `getActiveTools` counts as present — the loop's normal behaviour, not a silent
-	 * disable.
-	 */
-	const hasTodoTool = (): boolean => {
+	// Forks can inherit a list but not the tools to act on it. Older hosts without a tool
+	// list keep standalone behaviour; an active goal requires explicit access to both tools.
+	const toolGuard = (activeGoalId?: number): { reason: string; mode: string } | undefined => {
+		let active: unknown;
 		try {
-			const active = pi.getActiveTools?.();
-			if (Array.isArray(active)) return active.includes("todo");
+			active = pi.getActiveTools?.();
 		} catch {
-			// fall through: unknown host, assume present
+			// Treat a failed lookup like an unavailable API.
 		}
-		return true;
+		if (!Array.isArray(active)) {
+			if (activeGoalId === undefined) return undefined;
+			return {
+				reason: "stopped: cannot confirm todo and goal tools for the active goal",
+				mode: "inert (cannot confirm todo and goal tools for the active goal)",
+			};
+		}
+		if (!active.includes("todo")) {
+			return {
+				reason: "stopped: no todo tool in this session",
+				mode: "inert (the todo tool is not in this session's tool list)",
+			};
+		}
+		if (activeGoalId !== undefined && !active.includes("goal")) {
+			return {
+				reason: "stopped: no goal tool in this session",
+				mode: "inert (the active goal needs the goal tool in this session)",
+			};
+		}
+		return undefined;
 	};
 
 	const isDisabled = (ctx: SessionContext): boolean => {
@@ -175,6 +193,7 @@ export default function todoLoop(pi: any, options: TodoLoopOptions = {}): void {
 		paused: boolean;
 		reason: string;
 		lastOpenCount: number;
+		lastActiveGoalId: number | undefined;
 		/**
 		 * Set by `todo_loop_block`: stop nudging until the human replies, or (for "waiting on work
 		 * I started") until that work finishes and the session is woken.
@@ -187,6 +206,7 @@ export default function todoLoop(pi: any, options: TodoLoopOptions = {}): void {
 		paused: false,
 		reason: "idle",
 		lastOpenCount: 0,
+		lastActiveGoalId: undefined,
 		waiting: null,
 		waitingJustSet: false,
 	};
@@ -318,13 +338,22 @@ export default function todoLoop(pi: any, options: TodoLoopOptions = {}): void {
 			state.waitingJustSet = false;
 			return undefined;
 		}
-		if (!hasTodoTool()) {
-			// No list to drive means no loop: a session that cannot call the todo tool cannot
-			// satisfy a nudge, so asking it to continue is only noise. The exemption is dropped
-			// for the same reason as above — a block's own turn that ends here must not swallow
-			// the first genuine wake once the tool appears.
-			state.waitingJustSet = false;
-			const reason = "stopped: no todo tool in this session";
+		const snapshot = readSnapshot(branchEntries(ctx));
+		const toolResults = Array.isArray(event?.toolResults) ? (event.toolResults as unknown[]) : [];
+		const toolResultCount = toolResults.length;
+		// A reply or a tool wake ends the wait even if the tool guard prevents a nudge.
+		// Only the block's own turn is exempt, even if reported without tool results.
+		if (state.waiting !== null && state.waiting.anchor !== snapshot.anchor) {
+			state.waiting = null;
+			state.reason = "resumed by user";
+		} else if (toolResultCount > 0 && !state.waitingJustSet) {
+			state.waiting = null;
+		}
+		state.waitingJustSet = false;
+
+		const guard = toolGuard(snapshot.activeGoalId);
+		if (guard) {
+			const { reason } = guard;
 			if (state.reason !== reason) {
 				state.reason = reason;
 				ctx.ui?.notify?.(`todo-loop: ${reason}`, "info");
@@ -333,9 +362,6 @@ export default function todoLoop(pi: any, options: TodoLoopOptions = {}): void {
 		}
 
 		const config = loadConfig(configPath);
-		const snapshot = readSnapshot(branchEntries(ctx));
-		const toolResults = Array.isArray(event?.toolResults) ? (event.toolResults as unknown[]) : [];
-		const toolResultCount = toolResults.length;
 		// `turn_end` fires for every assistant response, including one that ended in a
 		// tool call. Such a turn already causes pi's next request, so a continuation
 		// would be redundant — and counting it as a round spends the budget on work the
@@ -349,7 +375,8 @@ export default function todoLoop(pi: any, options: TodoLoopOptions = {}): void {
 		// Count *calls*, not snapshot rows: rpiv-todo keeps deleted tasks as tombstones in every
 		// later snapshot, so counting rows would fire on a completion two turns after a deletion
 		// and would count the same tombstone once per call.
-		if (snapshot.open.length === 0 && state.lastOpenCount > 0 && toolResultCount > 0) {
+		const sameScope = state.lastActiveGoalId === snapshot.activeGoalId;
+		if (sameScope && snapshot.open.length === 0 && state.lastOpenCount > 0 && toolResultCount > 0) {
 			const names = toolResults.map((result) => String((result as Record<string, unknown>)?.toolName ?? ""));
 			if (names.every((name) => name === "todo")) {
 				const actions = toolResults.map((result) =>
@@ -369,18 +396,9 @@ export default function todoLoop(pi: any, options: TodoLoopOptions = {}): void {
 			}
 		}
 		state.lastOpenCount = snapshot.open.length;
-		// The human answered: the block belonged to the previous message.
-		if (state.waiting !== null && state.waiting.anchor !== snapshot.anchor) {
-			state.waiting = null;
-			state.reason = "resumed by user";
-		}
+		state.lastActiveGoalId = snapshot.activeGoalId;
 
 		if (toolResultCount > 0) {
-			// A block means "until something wakes me". The block's own tool turn is not that
-			// wake, so it is skipped; any later tool turn is the agent working again — a woken
-			// run — and ends the wait without needing a new human message.
-			if (state.waitingJustSet) state.waitingJustSet = false;
-			else if (state.waiting !== null) state.waiting = null;
 			// Any tool turn — even one that failed — is work between two stops, so it ends the
 			// run of settles the hint counts.
 			state.settleRun = 0;
@@ -393,11 +411,7 @@ export default function todoLoop(pi: any, options: TodoLoopOptions = {}): void {
 
 		// The agent stopped to wait. Nothing continues until the human replies — their next
 		// message is a new anchor, so the block clears itself — or until it is woken.
-		if (state.waiting !== null && state.waiting.anchor === snapshot.anchor) {
-			// A settle under the same anchor means the block's own tool turn is not coming (it
-			// was reported without tool results). Do not let the leftover exemption swallow the
-			// next real wake.
-			state.waitingJustSet = false;
+		if (state.waiting !== null) {
 			const waiting = `waiting: ${state.waiting.reason}`;
 			if (state.reason !== waiting) {
 				state.reason = waiting;
@@ -409,6 +423,7 @@ export default function todoLoop(pi: any, options: TodoLoopOptions = {}): void {
 		const decision = decide({
 			outcome: String(event?.outcome),
 			toolResultCount,
+			activeGoalId: snapshot.activeGoalId,
 			signature: snapshot.signature,
 			openCount: snapshot.open.length,
 			taskCount: snapshot.tasks.length,
@@ -437,7 +452,7 @@ export default function todoLoop(pi: any, options: TodoLoopOptions = {}): void {
 				{
 					type: "custom_message",
 					customType: MARKER_TYPE,
-					content: decision.hint ? MARKER_BODY_HINT : MARKER_BODY,
+					content: decision.verifyGoal ? MARKER_BODY_VERIFY : decision.hint ? MARKER_BODY_HINT : MARKER_BODY,
 					display: false,
 				},
 			],
@@ -449,7 +464,9 @@ export default function todoLoop(pi: any, options: TodoLoopOptions = {}): void {
 		// catches the model this package exists for: tools running, list frozen.
 		if (next.staleSettles > 0 && next.staleSettles % 10 === 0) {
 			const open = snapshot.open.length;
-			const tasks = `${open} ${open === 1 ? "task is" : "tasks are"}`;
+			const pending = decision.verifyGoal
+				? "goal verification is still pending"
+				: `${open} ${open === 1 ? "task is" : "tasks are"} still open`;
 			const left = config.maxRounds === null ? 0 : config.maxRounds - next.rounds;
 			const brake =
 				config.maxRounds === null
@@ -458,7 +475,7 @@ export default function todoLoop(pi: any, options: TodoLoopOptions = {}): void {
 						? `Your limit is ${config.maxRounds} continuations per message and this message has used ${next.rounds}, so it stops on the next reply`
 						: `Your limit is ${config.maxRounds} continuations per message and this message has used ${next.rounds}, so it can continue ${left === 1 ? "once more" : `${left} more times`}`;
 			ctx.ui?.notify?.(
-				`todo-loop: the agent has replied ${next.staleSettles} times without updating the todo list, and ${tasks} still open. It keeps being asked to continue. ${brake}`,
+				`todo-loop: the agent has replied ${next.staleSettles} times without updating the todo list, and ${pending}. It keeps being asked to continue. ${brake}`,
 				"warning",
 			);
 		}
@@ -518,13 +535,11 @@ export default function todoLoop(pi: any, options: TodoLoopOptions = {}): void {
 				? "DISABLED (kill-switch present)"
 				: state.paused
 					? "PAUSED"
-					: !hasTodoTool()
-						? "inert (the todo tool is not in this session's tool list)"
-						: waitingNow
-							? "waiting (your reply, or whatever it is waiting for, resumes the loop)"
-							: state.reason.startsWith("stopped:")
-								? "stopped (your next message restarts the count)"
-								: "active";
+					: toolGuard(snapshot.activeGoalId)?.mode ?? (waitingNow
+						? "waiting (your reply, or whatever it is waiting for, resumes the loop)"
+						: state.reason.startsWith("stopped:")
+							? "stopped (your next message restarts the count)"
+							: "active");
 			ctx.ui?.notify?.(
 				[
 					`todo-loop ${mode}`,
@@ -533,6 +548,7 @@ export default function todoLoop(pi: any, options: TodoLoopOptions = {}): void {
 					// Only while it still belongs to this message: the human's next one
 					// resumes the loop even though the reason is still in memory.
 					...(waitingNow ? [`waiting: ${(state.waiting as { reason: string }).reason}`] : []),
+					...(snapshot.activeGoalId === undefined ? [] : [snapshot.open.length ? "phase: goal tasks" : "phase: goal verification"]),
 					`tasks open: ${snapshot.open.length} of ${snapshot.tasks.length}`,
 					`counting from: your message ${snapshot.anchor || "(none yet)"} — a new message restarts the count`,
 					`last: ${waitingNow ? `waiting: ${(state.waiting as { reason: string }).reason}` : state.reason}`,

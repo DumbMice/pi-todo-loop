@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Prototype goal support: count only the active goal's tasks, or only standalone tasks when no
+  goal is active. An active goal with no open tasks now prompts verification against its acceptance
+  criteria, using the same continuation budget and block controls. `/todoloop` shows the phase and
+  explains when the session cannot use both `todo` and `goal`.
+
 ## [0.4.5] - 2026-12-30
 
 ### Fixed

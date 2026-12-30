@@ -21,16 +21,19 @@ export interface Task {
 	subject: string;
 	status: string;
 	activeForm?: string;
+	goalId?: number;
 	/** Internal: the id was derived from the array position, not supplied by the payload. */
 	syntheticId?: true;
 }
 
 export interface Snapshot {
-	/** Non-deleted tasks, in list order. */
+	/** Absent for standalone work. */
+	activeGoalId?: number;
+	/** Non-deleted tasks in the current scope, in list order. */
 	tasks: Task[];
 	/** Tasks that are not `completed` or `deleted`. */
 	open: Task[];
-	/** `id:status` joined — cheap change detector. */
+	/** `id:status` joined, prefixed by the active goal even when it has no tasks. */
 	signature: string;
 	/** Id of the newest human message on the branch; never empty once seen. */
 	anchor: string;
@@ -41,6 +44,18 @@ export const EMPTY_SNAPSHOT: Snapshot = { tasks: [], open: [], signature: "", an
 const TODO_CUSTOM_TYPE = "rpiv-todo-state";
 const TODO_TOOL_NAME = "todo";
 const CLOSED_STATUSES = new Set(["completed", "deleted"]);
+
+function isGoalId(value: unknown): value is number {
+	return typeof value === "number" && Number.isInteger(value) && value >= 0;
+}
+
+function activeGoalFrom(goals: unknown): number | undefined {
+	if (!Array.isArray(goals)) return undefined;
+	for (const goal of goals) {
+		if (goal?.status === "active" && isGoalId(goal.id)) return goal.id;
+	}
+	return undefined;
+}
 
 /**
  * Normalise one task. A missing or unusable id falls back to the array index so
@@ -74,10 +89,13 @@ export function normalizeTask(value: unknown, index = 0): Task | undefined {
 	// the list permanently "open" on a phantom entry.
 	if (subject === "" && typeof record.status !== "string") return undefined;
 
+	// A malformed link must not turn goal work into standalone work.
+	if (record.goalId !== undefined && !isGoalId(record.goalId)) return undefined;
 	const task: Task = {
 		id,
 		subject,
 		status,
+		...(record.goalId !== undefined ? { goalId: record.goalId } : {}),
 		...(typeof record.activeForm === "string" ? { activeForm: record.activeForm } : {}),
 	};
 	if (!(usableId && Number.isInteger(numeric) && numeric >= 0)) task.syntheticId = true;
@@ -123,33 +141,16 @@ function withUniqueIds(tasks: readonly Task[]): Task[] {
 	});
 }
 
-export function snapshotFrom(tasks: readonly Task[], anchor = ""): Snapshot {
-	const kept = withUniqueIds(tasks.filter((task) => task.status !== "deleted"));
+export function snapshotFrom(tasks: readonly Task[], anchor = "", activeGoalId?: number): Snapshot {
+	const kept = withUniqueIds(tasks.filter((task) => task.goalId === activeGoalId && task.status !== "deleted"));
+	const scope = activeGoalId === undefined ? "" : `goal:${activeGoalId};`;
 	return {
-		tasks: [...kept],
+		...(activeGoalId !== undefined ? { activeGoalId } : {}),
+		tasks: kept,
 		open: kept.filter(isOpen),
-		signature: kept.map((task) => `${task.id}:${task.status}`).join(","),
+		signature: scope + kept.map((task) => `${task.id}:${task.status}`).join(","),
 		anchor,
 	};
-}
-
-function tasksFromEntry(entry: Record<string, unknown>): Task[] | undefined {
-	if (entry.type === "custom" && entry.customType === TODO_CUSTOM_TYPE) {
-		const data = entry.data as Record<string, unknown> | undefined;
-		if (data && Array.isArray(data.tasks)) {
-			return data.tasks.map(normalizeTask).filter((task): task is Task => task !== undefined);
-		}
-	}
-	if (entry.type === "message") {
-		const message = entry.message as Record<string, unknown> | undefined;
-		if (message?.role === "toolResult" && message.toolName === TODO_TOOL_NAME) {
-			const details = message.details as Record<string, unknown> | undefined;
-			if (details && Array.isArray(details.tasks)) {
-				return details.tasks.map(normalizeTask).filter((task): task is Task => task !== undefined);
-			}
-		}
-	}
-	return undefined;
 }
 
 /** A human message anchor: never empty, so the "no anchor yet" sentinel stays unambiguous. */
@@ -170,13 +171,13 @@ function anchorFromEntry(entry: Record<string, unknown>, index: number): string 
  *
  * Both shapes are located by their position, and the newer one wins: preference
  * by type alone would serve a stale list forever if the todo tool stopped
- * writing custom entries partway through a session.
+ * writing custom entries partway through a session. Only the latest valid custom
+ * entry supplies goal scope; a newer task-only tool result cannot erase it.
  */
 export function readSnapshot(entries: readonly unknown[]): Snapshot {
-	let custom: Task[] | undefined;
-	let customIndex = -1;
-	let fallback: Task[] | undefined;
-	let fallbackIndex = -1;
+	let tasks: unknown[] | undefined;
+	let activeGoalId: number | undefined;
+	let foundCustom = false;
 	let anchor = "";
 
 	for (let index = entries.length - 1; index >= 0; index -= 1) {
@@ -189,28 +190,24 @@ export function readSnapshot(entries: readonly unknown[]): Snapshot {
 			if (found !== undefined) anchor = found;
 		}
 
-		if (record.type === "custom" && custom === undefined) {
-			const found = tasksFromEntry(record);
-			if (found !== undefined) {
-				custom = found;
-				customIndex = index;
+		if (!foundCustom && record.type === "custom" && record.customType === TODO_CUSTOM_TYPE) {
+			const data = record.data as Record<string, unknown> | undefined;
+			if (Array.isArray(data?.tasks)) {
+				tasks ??= data.tasks;
+				activeGoalId = activeGoalFrom(data.goals);
+				foundCustom = true;
 			}
-		} else if (fallback === undefined) {
-			const found = tasksFromEntry(record);
-			if (found !== undefined) {
-				fallback = found;
-				fallbackIndex = index;
+		} else if (tasks === undefined && record.type === "message") {
+			const message = record.message as Record<string, unknown> | undefined;
+			if (message?.role === "toolResult" && message.toolName === TODO_TOOL_NAME) {
+				const details = message.details as Record<string, unknown> | undefined;
+				if (Array.isArray(details?.tasks)) tasks = details.tasks;
 			}
 		}
 
-		if ((custom !== undefined || fallback !== undefined) && anchor !== "") break;
+		if (foundCustom && anchor !== "") break;
 	}
 
-	const newest =
-		custom !== undefined && (fallback === undefined || customIndex > fallbackIndex)
-			? custom
-			: fallback !== undefined
-				? fallback
-				: undefined;
-	return snapshotFrom(newest ?? [], anchor);
+	const normalized = (tasks ?? []).map(normalizeTask).filter((task): task is Task => task !== undefined);
+	return snapshotFrom(normalized, anchor, activeGoalId);
 }

@@ -8,9 +8,10 @@
 Keeps the [pi coding agent](https://pi.dev) working while its todo list still has open tasks.
 
 `rpiv-todo` gives the agent a task list and shows it to you. It never asks pi for another turn, so the
-agent still stops halfway and hands control back. This extension adds the turn: while tasks are open it
-keeps the agent going, and stops when you clear the list — or when the agent says it cannot proceed on
-its own: it needs a person, or it is waiting on work it started. It never writes the list into your prompt: the agent reads it with its own todo tool.
+agent still stops halfway and hands control back. This extension adds the turn: it keeps the agent
+going while tasks are open or an active goal needs verification. The agent can stop if it needs a
+person or is waiting on work it started. The extension never writes the list into your prompt: the
+agent reads it with its own todo tool.
 
 ## Quick start
 
@@ -46,15 +47,22 @@ pi:   All 12 tasks are complete; here is what was verified …
       ← the list is clear, so the loop stops and stays stopped.
 ```
 
+**With a goal-aware todo tool (prototype):** while a goal is active, only its tasks count. Even if
+it has no tasks, `/todoloop` shows `phase: goal verification` once none are open. The agent is asked
+to check the acceptance criteria and complete the goal with evidence, add missing todos, or block.
+Verification uses the same `maxRounds` budget. The extension does not judge the evidence itself.
+When no goal is active, only standalone tasks count, so pausing a goal leaves its tasks alone.
+
 It stops for one of these reasons, and `/todoloop` always says which:
 
 | Why it stopped | What you see |
 |---|---|
-| the list is clear | `stopped: list is clear` — the normal ending |
+| the standalone list is clear | `stopped: list is clear` — the normal ending without an active goal |
 | the model stopped to wait | `waiting: waiting on Dana's review` — it called `todo_loop_block`, for a person or for work it started; your reply, or the agent working again when that work wakes it, resumes the loop |
 | a configured cap is reached | `stopped: 12 continuations used, 3 tasks still open` — only when `maxRounds` is set; if it ends with `the agent may need you`, ask what it is waiting on |
-| it never had a list | `stopped: no list` — the model has not called the todo tool in this session, or the list is empty (cleared, or every task deleted) |
+| no standalone tasks or active goal | `stopped: no list` — no list yet, or nothing left in scope |
 | it has no todo tool | `stopped: no todo tool in this session` — the session's tool list has no `todo`, as in a delegated subagent with a strict allowlist; nothing is nudged |
+| an active goal needs both tools | `stopped: no goal tool in this session` or `stopped: cannot confirm todo and goal tools for the active goal` — check the session's tool allowlist |
 | the turn failed | `stopped: turn outcome was error` — the provider failed, or you aborted it |
 
 ## When it helps
@@ -63,7 +71,7 @@ It stops for one of these reasons, and `/todoloop` always says which:
 - Sessions long enough to be compacted — the list survives on disk; the nudge is what gets the model to
   read it again.
 - A model that runs tools but rarely updates its list. It will still be nudged, and with no cap by
-  default it keeps going until the list clears.
+  default it keeps going until no tasks or goal verification remain.
 - Agents that delegate to background subagents: while one runs, the agent can call `todo_loop_block`
   with what it is waiting for instead of polling the list, and the loop resumes when that work wakes
   the session.
@@ -84,12 +92,13 @@ It stops for one of these reasons, and `/todoloop` always says which:
 
 It buys *liveness*, not work. A model can satisfy the loop by closing tasks, including deleting
 placeholders, and a list that is never updated looks the same as one that is finished. What ends it is
-the list emptying, the agent saying it cannot proceed, a turn that fails, the `maxRounds` limit you set, or
-you pausing it — so the list has to mean something to you.
+a clear standalone list with no active goal, the agent saying it cannot proceed, a turn that fails,
+the `maxRounds` limit you set, or you pausing it — so the list has to mean something to you.
 
 The extension never edits your prompt. The only *variable* text it gives the model is a one-line nudge —
 *continue, and read or update the list with the todo tool* — which adds one sentence offering
-`todo_loop_block` when the agent has stopped twice without doing anything. Plus one constant tool
+`todo_loop_block` when the agent has stopped twice without doing anything. During goal verification,
+a fixed verification nudge replaces that one and always offers `todo_loop_block`. Plus one constant tool
 declaration and the prompt entry pi derives from it; neither carries task state. The list stays the
 agent's to maintain and the conversation stays yours.
 
@@ -151,7 +160,7 @@ grep -c 'todo-loop:continue' ~/.pi/agent/sessions/<project>/*.jsonl
 
 | Symptom | What to do |
 |---|---|
-| Nothing continues | Check `/todoloop`: `DISABLED` means a kill-switch file exists, `PAUSED` means you paused it, and `inert (the todo tool is not in this session's tool list)` means the session has no `todo` — a subagent with a restricted allowlist, or a run without rpiv-todo. `last: stopped: no list` with `tasks open: 0 of 0` means the model has not created a list in this session, or it has none left (`clear`, or every task deleted). `last:` only changes on a reply that ends a run, so it can lag a turn behind the counts |
+| Nothing continues | Check `/todoloop`: `DISABLED` means a kill-switch file exists, `PAUSED` means you paused it, and `inert (the todo tool is not in this session's tool list)` means the session has no `todo` — a subagent with a restricted allowlist, or a run without rpiv-todo. `last: stopped: no list` with `tasks open: 0 of 0` means no active goal or standalone tasks were found. For an active goal, make sure both `todo` and `goal` are enabled. `last:` only changes on a reply that ends a run, so it can lag a turn behind the counts |
 | The model stopped to wait | It called `todo_loop_block` with a reason — a person it needs, or work it started that has not finished. `/todoloop` shows `waiting: …`; your reply resumes the loop, and so does the agent working again after that work wakes it |
 | It stopped at your `maxRounds` limit | Only happens when `maxRounds` is set: the continuations for that message are used up; send another message. `no todo change for N replies` means it was working without updating the list; `the agent may need you` means it stopped twice in a row without doing anything — ask what it is waiting on |
 | Continuations jump by two, or the same reply appears twice | Two continuation extensions are installed; `pi list` shows them, remove one, then `/reload` |
@@ -174,7 +183,8 @@ hidden continuation entries.
 
 - **pi 1.11.0** (tested; needs the `turn_end` boundary).
 - **A todo tool** named `todo` that stores its list in the session — tested with
-  `@juicesharp/rpiv-todo` 2.15.0.
+  `@juicesharp/rpiv-todo` 2.15.0. The optional goal prototype requires a build that also stores
+  goals and exposes `goal`; it is not part of that tested version.
 - **Node 22.19+**, the floor pi itself requires. The extension has no dependencies.
 
 Last verified 2026-12-23; the exact table and what was checked is in

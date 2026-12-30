@@ -27,6 +27,53 @@ test("reads the newest rpiv-todo custom entry", () => {
 	assert.equal(snapshot.open.length, 0);
 });
 
+const goalEntry = (goals: unknown, tasks: unknown[] = []) => ({
+	...customEntry(tasks),
+	data: { sessionId: "s", tasks, nextId: 5, goals, nextGoalId: 3 },
+});
+
+test("only standalone tasks count without an active goal", () => {
+	const tasks = [
+		{ id: 1, status: "pending", goalId: 2 },
+		{ id: 2, status: "pending" },
+		{ id: 3, status: "pending", goalId: "bad link" },
+	];
+	const inactive = ["paused", "blocked", "completed", "cancelled"].map((status) => [{ id: 2, status }]);
+	for (const goals of [undefined, [], {}, [null, { id: "2", status: "active" }], ...inactive]) {
+		const snapshot = readSnapshot([goalEntry(goals, tasks)]);
+		assert.equal(snapshot.activeGoalId, undefined);
+		assert.equal(snapshot.signature, "2:pending");
+		assert.deepEqual(snapshot.open.map((task) => task.id), [2]);
+	}
+});
+
+test("only the active goal counts and switching empty goals changes the signature", () => {
+	const active = { id: 2, subject: "ship", status: "active" };
+	const snapshot = readSnapshot([goalEntry([{ id: 1, status: "paused" }, active], [
+		{ id: 1, status: "pending" }, { id: 2, status: "pending", goalId: 1 },
+		{ id: 3, status: "deleted", goalId: 2 }, { id: 4, status: "completed", goalId: 2 },
+	])]);
+	assert.equal(snapshot.activeGoalId, 2);
+	assert.deepEqual(snapshot.tasks.map((task) => task.id), [4]);
+	assert.equal(snapshot.open.length, 0);
+	const empty = readSnapshot([goalEntry([active])]);
+	assert.notEqual(empty.signature, "");
+	assert.notEqual(empty.signature, readSnapshot([goalEntry([{ ...active, id: 1 }])]).signature);
+});
+
+test("a newer todo result updates tasks without losing the latest custom goal scope", () => {
+	const active = goalEntry([{ id: 2, status: "active" }]);
+	const result = messageEntry("toolResult", {
+		toolName: "todo", details: { tasks: [{ id: 1, status: "pending", goalId: 2 }, { id: 2, status: "pending" }] },
+	});
+	const snapshot = readSnapshot([active, messageEntry("user"), result]);
+	assert.equal(snapshot.anchor, "e-user");
+	assert.deepEqual(snapshot.open.map((task) => task.id), [1]);
+	for (const newer of [goalEntry([{ id: 2, status: "completed" }]), customEntry([])]) {
+		assert.deepEqual(readSnapshot([active, newer, result]).open.map((task) => task.id), [2]);
+	}
+});
+
 test("falls back to todo toolResult details", () => {
 	const branch = [
 		messageEntry("user"),

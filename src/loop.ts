@@ -38,7 +38,9 @@ export type DecisionInput = {
 	outcome: string;
 	/** Number of tool results in the turn that just ended. */
 	toolResultCount: number;
-	/** Current task signature (id:status joined), empty when no list. */
+	/** Active goal, if any; a clear task list then needs verification. */
+	activeGoalId?: number;
+	/** Current scoped task signature, empty when no list or active goal. */
 	signature: string;
 	/** Open (pending or in_progress) task count. */
 	openCount: number;
@@ -53,7 +55,9 @@ export type DecisionInput = {
 export interface Decision {
 	/** True when the caller should request another turn. */
 	continue: boolean;
-	/** True when the caller should persist `rounds` as they are (no reset). */
+	/** Use the fixed goal verification nudge instead of either task nudge. */
+	verifyGoal: boolean;
+	/** State to persist even on a stop. */
 	next: LoopState;
 	reason: string;
 	/**
@@ -72,7 +76,7 @@ export interface Decision {
  * budget the ordinary way.
  */
 function stop(state: LoopState, reason: string): Decision {
-	return { continue: false, next: { ...state }, hint: false, reason };
+	return { continue: false, next: { ...state }, verifyGoal: false, hint: false, reason };
 }
 
 /**
@@ -102,7 +106,8 @@ export function decide(input: DecisionInput): Decision {
 	if (input.outcome !== "completed") {
 		return stop(current, `stopped: turn outcome was ${input.outcome}`);
 	}
-	if (input.openCount === 0) {
+	const verifyGoal = input.activeGoalId !== undefined && input.openCount === 0;
+	if (input.openCount === 0 && !verifyGoal) {
 		return stop(current, input.taskCount > 0 ? "stopped: list is clear" : "stopped: no list");
 	}
 
@@ -118,7 +123,8 @@ export function decide(input: DecisionInput): Decision {
 	// is progress, so it is not asked there either, and the run keeps growing, so one stall asks
 	// once rather than on every stop.
 	current.settleRun += 1;
-	const hint = current.settleRun === 2 && !progressed;
+	const hint = !verifyGoal && current.settleRun === 2 && !progressed;
+	const pending = verifyGoal ? "goal verification pending" : `${plural(input.openCount, "task")} still open`;
 
 	if (config.maxRounds !== null && current.rounds >= config.maxRounds) {
 		const stale =
@@ -129,7 +135,7 @@ export function decide(input: DecisionInput): Decision {
 		const stalled = hint ? ", the agent may need you" : "";
 		return stop(
 			current,
-			`stopped: ${plural(config.maxRounds, "continuation")} used, ${plural(input.openCount, "task")} still open${stale}${stalled}`,
+			`stopped: ${plural(config.maxRounds, "continuation")} used, ${pending}${stale}${stalled}`,
 		);
 	}
 
@@ -139,8 +145,9 @@ export function decide(input: DecisionInput): Decision {
 	return {
 		continue: true,
 		next: current,
+		verifyGoal,
 		hint,
-		reason: `continuing: ${plural(input.openCount, "task")} still open, continue ${current.rounds}${of}`,
+		reason: `continuing: ${pending}, continue ${current.rounds}${of}`,
 	};
 }
 

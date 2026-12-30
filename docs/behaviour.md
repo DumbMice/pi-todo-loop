@@ -11,13 +11,14 @@ agent's job, through the todo tool it already has.
 ## The turn it adds
 
 `rpiv-todo` renders and stores the list but never asks pi for another turn. Pi ends a run when the model
-answers with no tool calls. This extension hooks that boundary: while the branch has open tasks it
-requests one more turn, so the model continues instead of handing control back.
+answers with no tool calls. This extension hooks that boundary: while the branch has open tasks in
+scope or an active goal awaiting verification it requests one more turn.
 
 Two consequences follow from that being the only mechanism available:
 
 - **A continuation is a persisted entry.** pi has no "resume without appending anything", so each
-  continuation writes one `custom_message` with `display: false` and one of two constant bodies:
+  continuation writes one `custom_message` with `display: false` and one of three constant bodies.
+  The plain task nudge is:
   *"Continue with the open todo tasks; use the todo tool to read and update the list. If the human's
   latest instruction says to stop or limits what to do, do that instead."* It is invisible in the TUI,
   but it is in the session file, it is what the model reads, and it is the only text this extension
@@ -25,6 +26,24 @@ Two consequences follow from that being the only mechanism available:
 - **Only a settle spends a round.** `turn_end` fires after every assistant response, including one that
   ended in a tool call; those already cause pi's next request, so they cost nothing and write no marker.
   A round, a stall and a marker therefore always concern a turn that would otherwise have ended the run.
+
+## Goal scope and verification (prototype)
+
+With no active goal the loop counts only tasks without a `goalId`. Tasks linked to a paused,
+blocked, completed or cancelled goal do not keep it running. With an active goal only its own tasks
+count, and both `todo` and `goal` must appear in the session's active tools, even for task work.
+
+`/todoloop` shows `phase: goal tasks` while any of those tasks are open. Otherwise it shows
+`phase: goal verification`, including for a goal created without tasks. At a settle the verification
+marker replaces the task nudge: it asks the agent to use `goal({action: 'get'})`, check the acceptance
+criteria, and complete the goal with concrete evidence only if all are met. Otherwise the agent should
+create missing todos for that goal or call `todo_loop_block` if it cannot proceed. This marker always
+offers the block tool. It never copies a subject, criterion, id or evidence into a request.
+
+New work moves the loop back to task nudges. Once the goal is no longer active, any open standalone
+tasks can still drive it. Neither a phase change nor a goal switch grants more rounds. Verification
+uses the same pause, block, kill switch, failure handling, stall warnings and cap as task work. With
+no cap, an agent that never resolves or blocks the goal can be asked indefinitely.
 
 ## Markers and role alternation
 
@@ -42,7 +61,7 @@ the object it already was — not re-built, not extended.
 ## Stalls, and the block tool
 
 Nothing here stops the loop for being quiet. A model that keeps answering without moving the list is
-kept alive — until the list clears, the agent asks for a person, you stop it, or a cap you configured
+kept alive — until no work or verification remains, the agent blocks, you stop it, or a cap you configured
 is reached — because "stuck" and "waiting for a person" look identical from the outside, and one of them
 must not be punished. Without a cap that means it keeps costing turns; every tenth settle since the list
 last changed raises a warning, so a frozen list — the shape this package exists for — does not run
@@ -51,7 +70,7 @@ invisibly either.
 - A **settle** whose task signature is unchanged increments `staleSettles`; a settle that changed the
   list resets it. `settleRun` counts assistant turns since the last tool turn, and it is that counter —
   not `staleSettles` — that decides *when to ask*.
-- **The nudge has two variants.** The plain one says continue and use the todo tool. The second adds
+- **The task nudge has two variants.** The plain one says continue and use the todo tool. The second adds
   *"If you cannot proceed — you need a person, or you are waiting on work you started — call
   `todo_loop_block` with the reason."*, and is used for
   exactly one shape: the model stopped, we sent one request, and it stopped again **without running a
@@ -121,8 +140,11 @@ invisibly either.
 | `last:` | Meaning |
 |---|---|
 | `continuing: 2 tasks still open, continue 1` | working as intended (`continue 1/12` when `maxRounds` is set) |
-| `stopped: list is clear` | every remaining task is `completed`; a list whose tasks are all `deleted` reports `no list` instead |
-| `stopped: no list` | no recognised todo state on the branch — see the three causes below |
+| `continuing: goal verification pending, continue 1` | the active goal has no open tasks; at the cap this becomes `stopped: 12 continuations used, goal verification pending` |
+| `stopped: list is clear` | no active goal and every remaining standalone task is `completed` |
+| `stopped: no list` | no active goal or standalone tasks found — see below |
+| `stopped: no goal tool in this session` | an active goal needs `goal` as well as `todo` |
+| `stopped: cannot confirm todo and goal tools for the active goal` | pi did not report an active tool list; only standalone work can continue without one |
 | `stopped: no todo tool in this session` | the session's active tool list has no `todo`: a delegated subagent with a strict allowlist, for example. The loop is inert there, even when the branch carries an inherited list |
 | `waiting: waiting on Dana's review` | the agent called `todo_loop_block`; your reply, or a wake, resumes |
 | `stopped: 12 continuations used, 2 tasks still open` | the budget is spent; `, no todo change for N replies` means it worked without updating the list, `, the agent may need you` means it stopped on a bare stall |
@@ -135,7 +157,10 @@ invisibly either.
 ## Where the list comes from
 
 The list is read from the session branch on every turn, never cached: a `rpiv-todo-state` custom
-entry's `data.tasks`, or a `todo` toolResult's `details.tasks`, whichever is newer.
+entry's `data.tasks`, or a `todo` toolResult's `details.tasks`, whichever is newer. The newest valid
+custom entry's `data.goals` determines the scope, even if a later tool result supplies the tasks.
+The signature tracks the in-scope task ids and statuses plus the active goal id, so even switching
+between two empty goals resets the stale count. Editing a goal's text alone does not.
 
 That is deliberate. A cache would owe invalidation on session switch, branch, compaction, process start
 and fork; and a resumed session with an open list would report `no list` until the model happened to
@@ -153,8 +178,8 @@ Two deviations follow from it:
   reader serves the list as of that change. Reading an errored `todo` call as "list clear" would be
   worse.
 
-`no list` therefore has three causes: the model never called the `todo` tool in this session, the list
-exists but is empty (cleared, or every task `deleted`), or a shape this extension does not recognise. A session whose active tool list has no
+`no list` means no active goal and no standalone tasks: there may be no list yet, a list that was
+cleared, only deleted or goal-linked tasks, or an unrecognised shape. A session whose active tool list has no
 `todo` never reaches this point — it stops one step earlier, with `stopped: no todo tool in this
 session`.
 
@@ -176,7 +201,7 @@ session`.
 ## Configuration limits
 
 Invalid config never fails a turn: missing, unreadable or invalid values fall back to the defaults.
-`maxRounds` is `null` by default, which means no limit: the loop ends when the list clears, the agent
+`maxRounds` is `null` by default, which means no limit: the loop ends when no work or verification remains, the agent
 blocks, or you stop it. Set a number to bound what one message of yours can cost; it is clamped so a
 typo cannot defeat it (`maxRounds` ≤ 1000), and a value below 1 stays unlimited rather than becoming
 "never continue".
@@ -187,14 +212,15 @@ typo cannot defeat it (`maxRounds` ≤ 1000), and a value below 1 stays unlimite
   number of continuations × session size — and each continuation lengthens the conversation the next
   one re-sends, so a runaway grows faster than that product suggests. With the default there is no
   continuation cap, so a model
-  that keeps stopping without moving the list keeps costing turns until the list clears or you stop
+  that keeps stopping without moving the list keeps costing turns until no work or verification remains or you stop
   it; set `maxRounds` if you want a limit. Tool turns are pi's own and unbounded either way, so a
   long tool-heavy stretch can be many turns for one round.
-- The extension adds one short marker per continuation (~40 tokens), plus one constant tool declaration
+- The extension adds one marker per continuation (~40 tokens for the plain nudge, more for the hint
+  or verification), plus one constant tool declaration
   and the prompt entries pi derives from it — `<tools>` line, `<rules>` guideline, description and
   schema, roughly 700 characters together, in every request. None of it carries task state, and there
   is no per-request block. Neither the snippet nor the guideline is gated by the kill switch or
-  `/todoloop pause`; only the hooks and the call itself are. Whatever the model needs it reads with the `todo` tool, and that result
+  `/todoloop pause`; only the hooks and the call itself are. Whatever the model needs it reads with `todo` or `goal`, and that result
   is part of its own conversation rather than a parallel copy.
 - `context` never reads the branch: it returns `undefined` unless one of its own markers has to be
   removed, so a normal turn costs one pass over the message list. `turn_end` reads the config, probes the kill switches and

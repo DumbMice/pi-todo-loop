@@ -30,15 +30,15 @@ full. Items that produce no signal in the transcript are marked _(silent)_.
    projection must end on a message whose role is not `assistant` — otherwise the boundary reports an
    invalid continuation and drops it. pi offers no `resume()` that appends nothing, so a continuation
    is always expressed as *one* appended entry. We append a `custom_message` with `display: false`:
-   invisible in the TUI, about 220 bytes per continuation in the journal _(silent in the transcript)_.
+   invisible in the TUI, a few hundred bytes per continuation in the journal _(silent in the transcript)_.
 2. **Markers stay in history and are not stripped.** They sit between two assistant turns, so they are
    what keeps the conversation alternating: `assistant → marker(user) → assistant`. Removing them
    exposes runs of consecutive assistant messages, which alternation-requiring providers reject — a
-   stricter risk than the one marker-per-round growth they cost (about 200 bytes each, bounded by
-   `maxRounds` per human message — and only when `maxRounds` is set, since the default is no cap, and they accumulate across messages). Their body is one of two fixed sentences (the plain nudge, or the plain nudge plus the
-   `todo_loop_block` clause), so a marker left in
-   history cannot claim the loop is on some other round. With the kill switch set the hook rewrites
-   nothing, because a disabled extension must not touch the request.
+   stricter risk than the one marker-per-round growth they cost (bounded per human message only
+   when `maxRounds` is set; they accumulate across messages). Their body is one of three constants:
+   the plain task nudge, that nudge plus the `todo_loop_block` clause, or the goal verification
+   nudge. None embeds task or goal data, or claims the loop is on a particular round. With the kill
+   switch set the hook rewrites nothing, because a disabled extension must not touch the request.
 3. **Two different tails are in play, and only one of them is constrained.** pi's boundary checks the
    *persisted projection* when `turn_end` proposes `continue: true`; the appended marker is what
    satisfies that check for this extension (`_buildBoundaryContext().canContinue`, computed from the
@@ -78,9 +78,10 @@ full. Items that produce no signal in the transcript are marked _(silent)_.
     would need `pi.setActiveTools` from a hook — a new coupling we did not take for this.
     The reverse read, `pi.getActiveTools()`, is taken: `turn_end` asks it each time and stays inert
     when `todo` is absent, which is what stops a subagent with a strict tool allowlist from being
-    nudged. `undefined`, a non-array or a throw all count as "present" — unknown is never a silent
-    disable. Removing or creating the kill-switch file takes effect on the next request, without
-    `/reload`.
+    nudged. For standalone work, `undefined`, a non-array or a throw all count as "present". For
+    an active goal, the session must explicitly report both `todo` and `goal`; otherwise it stays
+    inert and reports the missing tool or unknown tool list. Removing or creating the kill-switch
+    file takes effect on the next request, without `/reload`.
 11. **No dependency on `@earendil-works/pi-coding-agent`, and no peer declaration for it.** Nothing
     here imports the package: the boundary is typed `pi: any` and contexts are typed structurally
     (`SessionContext`), so the only manifest link to the host is `pi.extensions`. A `peerDependencies`
@@ -110,6 +111,11 @@ full. Items that produce no signal in the transcript are marked _(silent)_.
       shape change the reader serves the list as of the change. Not treated as authoritative-empty on
       purpose: an errored `todo` call carries no `tasks`, and reading that as "list clear" would stop the
       loop on a failed tool call.
+    - the optional goal prototype extends the shape above, not the tested version: only the latest
+      valid custom entry's `data.goals` supplies an `active` goal id. The newer task array still
+      wins, filtered by `goalId`. A task-only tool result cannot clear goal scope; a subsequent
+      valid custom snapshot with no active goal does. Verification relies on the agent calling
+      `goal` to read criteria and supply evidence, not on a new pi API.
 
 13. **The anchor skips user-role messages that carry a `customType`** _(silent)_. `anchorFromEntry`
     ignores any `role: "user"` message with a string `customType`, which covers this extension's own
