@@ -7,17 +7,33 @@
 
 Keeps the [pi coding agent](https://pi.dev) working while its todo list still has open tasks.
 
-`rpiv-todo` gives the agent a task list and shows it to you. It never asks pi for another turn, so the
-agent still stops halfway and hands control back. This extension adds the turn: it keeps the agent
-going while tasks are open or an active goal needs verification. The agent can stop if it needs a
-person or is waiting on work it started. The extension never writes the list into your prompt: the
-agent reads it with its own todo tool.
+**We recommend pairing this extension with [@dumbmice/pi-todo](https://github.com/DumbMice/pi-todo).**
+It shows progress in your terminal, returns only open tasks to the agent by default, and lets you
+set persistent goals with acceptance criteria.
+
+If the agent stops halfway, `pi-todo-loop` asks it to continue. When the last task in a goal is done,
+the loop asks the agent to check the criteria and provide evidence. The agent can pause for your
+input or for work it already started. The loop never copies the task list into your prompt.
 
 ## Quick start
 
+Install the loop and **one** task manager. Both task managers register the same `todo` tool.
+
+**Recommended: [pi-todo](https://www.npmjs.com/package/@dumbmice/pi-todo) for tasks and goals**
+
 ```bash
-pi install npm:@juicesharp/rpiv-todo    # the list this reads (skip if installed)
 pi install npm:@dumbmice/pi-todo-loop
+pi install npm:@dumbmice/pi-todo
+```
+
+**Third-party alternative: [rpiv-todo](https://www.npmjs.com/package/@juicesharp/rpiv-todo) for tasks**
+
+If you already use `rpiv-todo`, keep it and install only the loop. For a fresh installation with
+this established third-party task manager, use these commands instead:
+
+```bash
+pi install npm:@dumbmice/pi-todo-loop
+pi install npm:@juicesharp/rpiv-todo
 ```
 
 Then start a session and ask for something with several steps:
@@ -47,7 +63,7 @@ pi:   All 12 tasks are complete; here is what was verified …
       ← the list is clear, so the loop stops and stays stopped.
 ```
 
-**With a goal-aware todo tool:** while a goal is active, only its tasks count. Even if
+**With `pi-todo` goals:** while a goal is active, only its tasks count. Even if
 it has no tasks, `/todoloop` shows `phase: goal verification` once none are open. The agent is asked
 to check the acceptance criteria and complete the goal with evidence, add missing todos, or block.
 Verification uses the same `maxRounds` budget. The extension does not judge the evidence itself.
@@ -81,7 +97,7 @@ It stops for one of these reasons, and `/todoloop` always says which:
 ## When it does not
 
 - **No todo tool in this session.** The extension is inert: nothing continues. That covers a host without
-  rpiv-todo and a delegated subagent whose tool allowlist drops `todo`.
+  a task manager and a delegated subagent whose tool allowlist drops `todo`.
 - **You want an autonomous agent that invents its own goals.** This drives the list you have; nothing
   here adds work you did not ask for.
 - **You want a hard ceiling on cost.** There is no continuation cap by default — set `maxRounds` if you
@@ -162,7 +178,7 @@ grep -c 'todo-loop:continue' ~/.pi/agent/sessions/<project>/*.jsonl
 
 | Symptom | What to do |
 |---|---|
-| Nothing continues | Check `/todoloop`: `DISABLED` means a kill-switch file exists, `PAUSED` means you paused it, and `inert (the todo tool is not in this session's tool list)` means the session has no `todo` — a subagent with a restricted allowlist, or a run without rpiv-todo. `last: stopped: no list` with `tasks open: 0 of 0` means no active goal or standalone tasks were found. For an active goal, enable `todo`, `goal` and `todo_loop_block`. `last:` only changes on a reply that ends a run, so it can lag a turn behind the counts |
+| Nothing continues | Check `/todoloop`: `DISABLED` means a kill-switch file exists, `PAUSED` means you paused it, and `inert (the todo tool is not in this session's tool list)` means the session has no `todo` — a subagent with a restricted allowlist, or a run without a task manager. `last: stopped: no list` with `tasks open: 0 of 0` means no active goal or standalone tasks were found. For an active goal, enable `todo`, `goal` and `todo_loop_block`. `last:` only changes on a reply that ends a run, so it can lag a turn behind the counts |
 | The model stopped to wait | It called `todo_loop_block` with a reason — a person it needs, or work it started that has not finished. `/todoloop` shows `waiting: …`; your reply resumes the loop, and so does the agent working again after that work wakes it |
 | It stopped at your `maxRounds` limit | Only happens when `maxRounds` is set: the continuations for that message are used up; send another message. `no todo change for N replies` means it was working without updating the list; `the agent may need you` means it stopped twice in a row without doing anything — ask what it is waiting on |
 | Continuations jump by two, or the same reply appears twice | Two continuation extensions are installed; `pi list` shows them, remove one, then `/reload` |
@@ -184,9 +200,8 @@ hidden continuation entries.
 ## Requirements
 
 - **pi 1.11.0** (tested; needs the `turn_end` boundary).
-- **A todo tool** named `todo` that stores its list in the session — tested with
-  `@juicesharp/rpiv-todo` 2.15.0. For goals, use `@dumbmice/pi-todo` 0.2.0 or later instead.
-  Upgrade the loop to 0.5.0 or later before creating goals.
+- **One task manager.** We recommend `@dumbmice/pi-todo` 0.2.0 or later. For goals, upgrade the
+  loop to 0.5.0 or later first. For standalone tasks, we also tested `@juicesharp/rpiv-todo` 2.15.0 and 2.16.0.
 - **Node 22.19+**, the floor pi itself requires. The extension has no dependencies.
 
 Last verified 2026-12-23; the exact table and what was checked is in

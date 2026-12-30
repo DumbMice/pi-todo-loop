@@ -1,6 +1,6 @@
 {
 	"name": "@dumbmice/pi-todo-loop",
-	"version": "0.5.0",
+	"version": "0.5.1",
 	"description": "Keep pi working while a todo list still has open tasks, and stop when the agent says it needs a person or is waiting on work it started.",
 	"type": "module",
 	"license": "MIT",
@@ -18,6 +18,7 @@
 		"agentic-loop",
 		"compaction",
 		"deepseek",
+		"pi-todo",
 		"rpiv-todo"
 	],
 	"homepage": "https://github.com/DumbMice/pi-todo-loop#readme",

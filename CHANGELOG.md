@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-30
+
+### Documentation
+
+- Recommend [pi-todo](https://github.com/DumbMice/pi-todo) for standalone tasks and persistent goals. Show separate installation instructions for the third-party `rpiv-todo` alternative. No runtime changes.
+
 ## [0.5.0] - 2026-12-30
 
 ### Added
@@ -325,4 +331,5 @@ Initial release.
 [0.4.4]: https://github.com/DumbMice/pi-todo-loop/releases/tag/v0.4.4
 [0.4.5]: https://github.com/DumbMice/pi-todo-loop/releases/tag/v0.4.5
 [0.5.0]: https://github.com/DumbMice/pi-todo-loop/releases/tag/v0.5.0
-[Unreleased]: https://github.com/DumbMice/pi-todo-loop/compare/v0.5.0...HEAD
+[0.5.1]: https://github.com/DumbMice/pi-todo-loop/releases/tag/v0.5.1
+[Unreleased]: https://github.com/DumbMice/pi-todo-loop/compare/v0.5.1...HEAD
