@@ -12,6 +12,8 @@ All notable changes to this project are documented here. The format follows
   goal is active. An active goal with no open tasks now prompts verification against its acceptance
   criteria, using the same continuation budget and block controls. `/todoloop` shows the phase and
   explains when the session cannot use both `todo` and `goal`.
+- A separate prompt rule tells the agent to call `todo_loop_block` before asking for information,
+  a decision or approval, then ask the question in its reply.
 
 ## [0.4.5] - 2026-12-30
 

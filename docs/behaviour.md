@@ -87,11 +87,14 @@ invisibly either.
   session is woken and the agent works again — in practice any tool turn after the block, because the
   code cannot tell the job it waited for from other work. So a status poll ends a block too, and a wake
   whose turn ends in a settle does not. The block call's own tool turn does not clear it. It is advertised in the prompt from the first turn —
-  pi lists it in `<tools>` and carries its guideline in `<rules>`, because the tool declares a
+  pi lists it in `<tools>` and carries its guidelines in `<rules>`, because the tool declares a
   `promptSnippet` — and the nudge is the timed offer, not the only way to learn it exists. It takes a
   reason, stores `{reason, anchor}` in memory and stops the nudges until the reply or the wake. The human is notified, `/todoloop` shows
   `waiting: <reason>`, and the human's next message is a new anchor, so the block clears itself
   — there is no unblock call.
+- Before asking the user for information, a decision or approval, the agent is instructed to call
+  `todo_loop_block` first and then ask in its reply. A question alone does not pause the loop.
+  If the choice is the agent's to make, it should choose and state its assumption instead.
 - A block with an empty reason is refused, and the loop keeps running: the reason is the whole point.
   The tool also refuses while the loop is paused or a kill switch is present, and says so, so a
   disabled extension never notifies or writes state.
@@ -217,9 +220,9 @@ typo cannot defeat it (`maxRounds` ≤ 1000), and a value below 1 stays unlimite
   long tool-heavy stretch can be many turns for one round.
 - The extension adds one marker per continuation (~40 tokens for the plain nudge, more for the hint
   or verification), plus one constant tool declaration
-  and the prompt entries pi derives from it — `<tools>` line, `<rules>` guideline, description and
+  and the prompt entries pi derives from it — `<tools>` line, `<rules>` guidelines, description and
   schema, roughly 700 characters together, in every request. None of it carries task state, and there
-  is no per-request block. Neither the snippet nor the guideline is gated by the kill switch or
+  is no per-request block. Neither the snippet nor the guidelines are gated by the kill switch or
   `/todoloop pause`; only the hooks and the call itself are. Whatever the model needs it reads with `todo` or `goal`, and that result
   is part of its own conversation rather than a parallel copy.
 - `context` never reads the branch: it returns `undefined` unless one of its own markers has to be

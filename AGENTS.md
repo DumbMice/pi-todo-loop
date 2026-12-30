@@ -85,7 +85,7 @@ adding a `CHANGELOG.md` line — all in the same commit.
   per continuation. No state block, no reminder, no per-request rewrite: the list is the agent's to
   read with the todo tool. The tool declaration (`todo_loop_block`) is constant and carries no task
   state, but it is in every request — count it in cost claims: the declaration plus the one-line
-  `<tools>` snippet and the `<rules>` guideline it earns (a few hundred characters together). It
+  `<tools>` snippet and the `<rules>` guidelines, including a separate rule to block before asking the user. It
   declares a `promptSnippet` and a guideline that names it, because pi only shows a tool in the
   prompt's `<tools>` list when a snippet exists; without one the exit is in the tool array but absent
   from that summary. The non-assistant constraint is pi's `turn_end` projection check, not the request (register
@@ -202,7 +202,7 @@ introduces an edge.
 | an unknown tool list (missing API, undefined, non-array, throwing) keeps the standalone loop running | `an unknown tool list keeps the normal behaviour` |
 | a disabled or paused session stays silent even without the todo tool, and PAUSED outranks inert | `a disabled session stays silent even without the todo tool`, `a paused session stays silent and reports PAUSED, not inert, without the todo tool` |
 | a tool wake ends the block even if the tool guard stops the block's own turn or the wake | `a block whose own turn lands without the todo tool still ends on the wake`, `a tool wake clears a verification block even when the tool lookup fails` |
-| the block tool declares a prompt snippet and a self-naming guideline, so pi lists it in `<tools>`/`<rules>` | `the block tool declares a prompt snippet and a self-naming guideline` |
+| the block tool declares a prompt snippet, a self-naming guideline and a separate block-before-asking rule in `<rules>` | `the block tool declares a prompt snippet and a self-naming guideline` |
 | a paused loop refuses the block tool and stays silent | `a paused loop refuses todo_loop_block and stays silent` |
 | Tab completion offers exactly the arguments the parser accepts, and only the first word | `/todoloop Tab completion is registered and filters the argument by prefix`, `/todoloop completes only arguments its parser accepts` |
 | an uncapped runaway warns every tenth no-progress settle | `an uncapped runaway warns every tenth settle that changes nothing` |

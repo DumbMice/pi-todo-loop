@@ -735,6 +735,8 @@ test("the block tool declares a prompt snippet and a self-naming guideline", asy
 	assert.match(guideline, /pick the reasonable option/i, "and the alternative to blocking");
 	assert.match(guideline, /waiting on work you already started/i, "waiting is an allowed reason, not only a person");
 	assert.match(guideline, /do not poll the todo list/i, "and busy-polling is named as the wrong answer");
+	assert.ok(guidelines.includes("Before you ask the user for information, a decision, or approval, call todo_loop_block first. Then ask the question in your reply."),
+		"a separate rule tells the agent to block before asking for human input");
 });
 
 test("an uncapped runaway warns every tenth settle that changes nothing", async () => {

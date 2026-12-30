@@ -225,6 +225,7 @@ export default function todoLoop(pi: any, options: TodoLoopOptions = {}): void {
 		promptSnippet: "Pause the todo loop until a person replies or a job finishes",
 		promptGuidelines: [
 			"Use todo_loop_block when you cannot proceed on the open todo tasks — because you need a person (a decision, a review, a credential) or because you are waiting on work you already started, such as a background subagent, which will tell you when it finishes. Name what you are waiting for. If the choice is yours to make, pick the reasonable option and say what you assumed instead; do not use it to end work you could finish yourself. While something you started is still running, block once and wait to be woken — do not poll the todo list or the job's status to look busy.",
+			"Before you ask the user for information, a decision, or approval, call todo_loop_block first. Then ask the question in your reply.",
 		],
 		parameters: {
 			type: "object",
