@@ -62,7 +62,9 @@ It stops for one of these reasons, and `/todoloop` always says which:
 | a configured cap is reached | `stopped: 12 continuations used, 3 tasks still open` — only when `maxRounds` is set; if it ends with `the agent may need you`, ask what it is waiting on |
 | no standalone tasks or active goal | `stopped: no list` — no list yet, or nothing left in scope |
 | it has no todo tool | `stopped: no todo tool in this session` — the session's tool list has no `todo`, as in a delegated subagent with a strict allowlist; nothing is nudged |
-| an active goal needs both tools | `stopped: no goal tool in this session` or `stopped: cannot confirm todo and goal tools for the active goal` — check the session's tool allowlist |
+| goal data is inconsistent | `stopped: invalid goal snapshot` — goal records may be malformed or missing after an incompatible write. Back up the session and use `/tree` to return to a point before the incompatible write with both goal-aware extensions loaded. |
+| the agent cannot pause for input | `stopped: no todo_loop_block tool for the active goal` — enable `todo_loop_block` with `todo` and `goal` |
+| an active goal needs the goal tool | `stopped: no goal tool in this session` or `stopped: cannot confirm todo and goal tools for the active goal` — check the session's tool allowlist |
 | the turn failed | `stopped: turn outcome was error` — the provider failed, or you aborted it |
 
 ## When it helps
@@ -160,7 +162,7 @@ grep -c 'todo-loop:continue' ~/.pi/agent/sessions/<project>/*.jsonl
 
 | Symptom | What to do |
 |---|---|
-| Nothing continues | Check `/todoloop`: `DISABLED` means a kill-switch file exists, `PAUSED` means you paused it, and `inert (the todo tool is not in this session's tool list)` means the session has no `todo` — a subagent with a restricted allowlist, or a run without rpiv-todo. `last: stopped: no list` with `tasks open: 0 of 0` means no active goal or standalone tasks were found. For an active goal, make sure both `todo` and `goal` are enabled. `last:` only changes on a reply that ends a run, so it can lag a turn behind the counts |
+| Nothing continues | Check `/todoloop`: `DISABLED` means a kill-switch file exists, `PAUSED` means you paused it, and `inert (the todo tool is not in this session's tool list)` means the session has no `todo` — a subagent with a restricted allowlist, or a run without rpiv-todo. `last: stopped: no list` with `tasks open: 0 of 0` means no active goal or standalone tasks were found. For an active goal, enable `todo`, `goal` and `todo_loop_block`. `last:` only changes on a reply that ends a run, so it can lag a turn behind the counts |
 | The model stopped to wait | It called `todo_loop_block` with a reason — a person it needs, or work it started that has not finished. `/todoloop` shows `waiting: …`; your reply resumes the loop, and so does the agent working again after that work wakes it |
 | It stopped at your `maxRounds` limit | Only happens when `maxRounds` is set: the continuations for that message are used up; send another message. `no todo change for N replies` means it was working without updating the list; `the agent may need you` means it stopped twice in a row without doing anything — ask what it is waiting on |
 | Continuations jump by two, or the same reply appears twice | Two continuation extensions are installed; `pi list` shows them, remove one, then `/reload` |

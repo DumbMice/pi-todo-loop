@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { MARKER_BODY, MARKER_BODY_VERIFY, MARKER_TYPE, parseCommand } from "../src/index.ts";
+import { MARKER_BODY, MARKER_BODY_HINT, MARKER_BODY_VERIFY, MARKER_TYPE, parseCommand } from "../src/index.ts";
 import { branchWith, callTool, harness, marker, run, setHuman, setTasks, task } from "./helpers/harness.ts";
 
 test("context removes a marker next to a human message and adds nothing", async () => {
@@ -145,11 +145,12 @@ test("turn_end requests one turn with a hidden marker when work is open", async 
 	assert.doesNotMatch(appended.content, /\d/, "and no counters");
 });
 
+const goalTools = ["todo", "goal", "todo_loop_block"];
 const activeGoal = { id: 42, status: "active", subject: "private subject", acceptanceCriteria: ["private criterion"] };
 
 test("goal verification is one constant hidden marker with the usual context filtering", async () => {
 	const h = harness(branchWith([]));
-	h.activeTools.list = ["todo", "goal"];
+	h.activeTools.list = goalTools;
 	setTasks(h, [task(1, "pending")], [activeGoal]);
 	const settle = { outcome: "completed", toolResults: [], entries: [] };
 	const first = await run(h, "turn_end", settle);
@@ -168,7 +169,7 @@ test("goal verification is one constant hidden marker with the usual context fil
 
 test("adding missing goal work returns to task nudges and completing the goal ends verification", async () => {
 	const h = harness(branchWith([]));
-	h.activeTools.list = ["todo", "goal"];
+	h.activeTools.list = goalTools;
 	const settle = { outcome: "completed", toolResults: [], entries: [] };
 	const work = { ...task(1, "pending"), goalId: activeGoal.id };
 	setTasks(h, [], [activeGoal]);
@@ -179,20 +180,60 @@ test("adding missing goal work returns to task nudges and completing the goal en
 	assert.match(h.notices.at(-1) as string, /phase: goal tasks\ntasks open: 1 of 1/);
 	setTasks(h, [{ ...work, status: "completed" }], [activeGoal]);
 	assert.equal((await run(h, "turn_end", settle)).entries[0].content, MARKER_BODY_VERIFY);
-	const completed = { ...activeGoal, status: "completed" };
-	setTasks(h, [work], [completed]);
+	const completed = { ...activeGoal, status: "completed", evidence: "Tests passed" };
+	const done = { ...work, status: "completed" };
+	setTasks(h, [done], [completed]);
 	assert.equal(await run(h, "turn_end", settle), undefined);
 	h.activeTools.list = ["todo"];
-	setTasks(h, [work, task(2, "pending")], [completed]);
+	setTasks(h, [done, task(2, "pending")], [completed]);
 	assert.equal((await run(h, "turn_end", settle)).entries[0].content, MARKER_BODY);
 	await h.commands.todoloop.handler("", h.ctx);
 	assert.doesNotMatch(h.notices.at(-1) as string, /phase: goal/);
 	assert.match(h.notices.at(-1) as string, /tasks open: 1 of 1/);
 });
 
-test("active goals require both tools to be reported even with tasks open", async () => {
+test("orphaned goal tasks stop continuation until a consistent snapshot returns", async () => {
+	const h = harness(branchWith([]));
+	h.activeTools.list = goalTools;
+	const tasks = [{ ...task(1, "pending"), goalId: activeGoal.id }, task(2, "pending")];
+	for (const goals of [undefined, [], [{ ...activeGoal, id: activeGoal.id + 1 }]]) {
+		setTasks(h, tasks, goals);
+		assert.equal(await run(h, "turn_end", { outcome: "completed" }), undefined);
+		await h.commands.todoloop.handler("", h.ctx);
+		assert.match(h.notices.at(-1) as string, /^todo-loop inert \(invalid goal snapshot\)[\s\S]*last: stopped: invalid goal snapshot/);
+	}
+	setTasks(h, tasks, [activeGoal]);
+	assert.equal((await run(h, "turn_end", { outcome: "completed" })).entries[0].content, MARKER_BODY);
+});
+
+test("invalid goals cannot trigger repeated verification", async () => {
+	const h = harness(branchWith([]));
+	h.activeTools.list = goalTools;
+	for (const goals of [[{ ...activeGoal, id: 0 }], [{ ...activeGoal, id: 2 ** 53 }], [activeGoal, activeGoal],
+		[activeGoal, { ...activeGoal, id: 2 }], [{ ...activeGoal, acceptanceCriteria: [] }], [{ ...activeGoal, subject: " " }]]) {
+		setTasks(h, [], goals);
+		for (let i = 0; i < 2; i++) assert.equal(await run(h, "turn_end", { outcome: "completed" }), undefined);
+		await h.commands.todoloop.handler("", h.ctx);
+		assert.match(h.notices.at(-1) as string, /stopped: invalid goal snapshot/);
+	}
+});
+
+test("a guarded tool turn interrupts the stall hint sequence", async () => {
+	const h = harness(branchWith([]));
+	h.activeTools.list = goalTools;
+	setTasks(h, [{ ...task(1, "pending"), goalId: activeGoal.id }], [activeGoal]);
+	const stop = { outcome: "completed" };
+	assert.equal((await run(h, "turn_end", stop)).entries[0].content, MARKER_BODY);
+	h.activeTools.throws = true;
+	await run(h, "turn_end", { ...stop, toolResults: [{ toolName: "read" }] });
+	h.activeTools.throws = false;
+	assert.equal((await run(h, "turn_end", stop)).entries[0].content, MARKER_BODY);
+	assert.equal((await run(h, "turn_end", stop)).entries[0].content, MARKER_BODY_HINT);
+});
+
+test("active goals require todo, goal and block tools even with tasks open", async () => {
 	for (const tasks of [[], [{ ...task(1, "pending"), goalId: activeGoal.id }]]) {
-		for (const list of [["todo"], ["goal"], undefined]) {
+		for (const list of [["todo"], ["goal"], ["todo", "goal"], undefined]) {
 			const h = harness(branchWith([]));
 			h.activeTools.list = list;
 			setTasks(h, tasks, [activeGoal]);
@@ -201,8 +242,8 @@ test("active goals require both tools to be reported even with tasks open", asyn
 			const status = h.notices.at(-1) as string;
 			assert.match(status, /^todo-loop inert .*tool/);
 			assert.match(status, /asked to continue: 0 /);
-			assert.match(status, !list ? /cannot confirm/ : list.includes("todo") ? /no goal tool/ : /no todo tool/);
-			h.activeTools.list = ["goal", "todo"];
+			assert.match(status, !list ? /cannot confirm/ : list.length === 2 ? /no todo_loop_block tool/ : list.includes("todo") ? /no goal tool/ : /no todo tool/);
+			h.activeTools.list = goalTools;
 			assert.equal((await run(h, "turn_end", { outcome: "completed" })).continue, true);
 		}
 	}
@@ -210,7 +251,7 @@ test("active goals require both tools to be reported even with tasks open", asyn
 
 test("a tool wake clears a verification block even when the tool lookup fails", async () => {
 	const h = harness(branchWith([]));
-	h.activeTools.list = ["todo", "goal"];
+	h.activeTools.list = goalTools;
 	setTasks(h, [], [activeGoal]);
 	const settle = { outcome: "completed", toolResults: [] };
 	assert.equal((await run(h, "turn_end", settle)).entries[0].content, MARKER_BODY_VERIFY);
@@ -229,7 +270,7 @@ test("a tool wake clears a verification block even when the tool lookup fails", 
 
 test("a stalled goal warns about verification rather than zero open tasks", async () => {
 	const h = harness(branchWith([]));
-	h.activeTools.list = ["todo", "goal"];
+	h.activeTools.list = goalTools;
 	setTasks(h, [], [activeGoal]);
 	for (let turn = 0; turn < 11; turn += 1) await run(h, "turn_end", { outcome: "completed" });
 	assert.match(h.notices.at(-1) as string, /replied 10 times.*goal verification/);
@@ -495,11 +536,11 @@ test("switching task scopes does not announce a clear or deletion", async () => 
 	const linked = { ...task(1, "pending"), goalId: activeGoal.id };
 	for (const { work, from, to, action } of [
 		{ work: task(1, "pending"), from: [], to: [activeGoal], action: "clear" },
-		{ work: linked, from: [activeGoal], to: [], action: "delete" },
-		{ work: linked, from: [activeGoal], to: [{ ...activeGoal, id: 43 }], action: "clear" },
+		{ work: linked, from: [activeGoal], to: [{ ...activeGoal, status: "paused" }], action: "delete" },
+		{ work: linked, from: [activeGoal], to: [{ ...activeGoal, status: "paused" }, { ...activeGoal, id: 43 }], action: "clear" },
 	]) {
 		const h = harness(branchWith([]));
-		h.activeTools.list = ["todo", "goal"];
+		h.activeTools.list = goalTools;
 		setTasks(h, [work], from);
 		assert.equal((await run(h, "turn_end", { outcome: "completed" })).entries[0].content, MARKER_BODY);
 		setTasks(h, [work], to);
@@ -508,9 +549,20 @@ test("switching task scopes does not announce a clear or deletion", async () => 
 	}
 });
 
-test("clearing open tasks within the same goal is announced", async () => {
+test("a missing block tool cannot suppress a goal clear warning", async () => {
 	const h = harness(branchWith([]));
 	h.activeTools.list = ["todo", "goal"];
+	setTasks(h, [{ ...task(1, "pending"), goalId: activeGoal.id }], [activeGoal]);
+	await run(h, "turn_start", {});
+	setTasks(h, [{ ...task(1, "deleted"), goalId: activeGoal.id }], [activeGoal]);
+	assert.equal(await run(h, "turn_end", { outcome: "completed", toolResults: [{ toolName: "todo", details: { action: "clear" } }] }), undefined);
+	assert.ok(h.notices.some(line => line.includes("list was cleared")));
+	assert.match(h.notices.at(-1) as string, /no todo_loop_block tool/);
+});
+
+test("clearing open tasks within the same goal is announced", async () => {
+	const h = harness(branchWith([]));
+	h.activeTools.list = goalTools;
 	setTasks(h, [{ ...task(1, "pending"), goalId: activeGoal.id }], [activeGoal]);
 	await run(h, "turn_end", { outcome: "completed" });
 	setTasks(h, [], [activeGoal]);

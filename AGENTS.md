@@ -6,7 +6,7 @@ does and how to install it, read [README.md](README.md).
 ## Layout
 
 ```
-src/index.ts              pi wiring: the context hook, the turn_end hook, /todoloop
+src/index.ts              pi wiring: context, turn_start, turn_end, /todoloop
 src/loop.ts               the pure decision policy (rounds, stalls, hint, anchor reset)
 src/state.ts              reads rpiv-todo state off the session branch
 src/config.ts             config load and coercion, defaults on any failure
@@ -14,6 +14,7 @@ test/loop.test.ts         decision policy: cap, stalls, hint, anchor reset, erro
 test/state.test.ts        branch reader: both shapes, recency preference, malformed input
 test/config.test.ts       config coercion: clamps, garbage, below-1 values
 test/index.test.ts        the pi-facing half through a stub `pi`: tail handling, kill switch, caps
+test/scope-clear.test.ts pre-turn scope and clear warnings across idle switches
 test/state-machine.test.ts the counters as a table of event sequences (the suite to extend)
 test/helpers/harness.ts   the stub `pi`, mutable branch and scripted context those two share
 test/fixture.test.ts      the same hooks over real captured lines (test/fixtures/branch.jsonl)
@@ -123,7 +124,7 @@ adding a `CHANGELOG.md` line — all in the same commit.
   list clear while work remains.
 - **Count one scope.** Only tasks linked to the active goal count; without one only standalone tasks
   count. An active goal with no open tasks needs verification, even without a list. This spends the
-  same budget; the goal id changes the signature, not the anchor. Both `todo` and `goal` must be
+  same budget; the goal id changes the signature, not the anchor. `todo`, `goal` and `todo_loop_block` must be
   explicitly available for either phase of an active goal.
 - **The newer of the two task arrays wins.** Custom entry and toolResult fallback are compared by branch
   position, not by type preference; preference by type would serve a stale list forever if the tool
@@ -142,7 +143,7 @@ adding a `CHANGELOG.md` line — all in the same commit.
   continues, but the loop would then stop silently — inert is better than loud.
 - **Nothing is written.** No files, no network, no process execution. The only reads are the optional
   config, the two kill-switch paths and the session branch.
-- **The kill switch is checked in both hooks and in `todo_loop_block`'s `execute`.** It cannot remove
+- **The kill switch is checked in the context and turn hooks and in `todo_loop_block`'s `execute`.** It cannot remove
   the tool from the prompt: pi builds `<tools>`/`<rules>` from the registration, so a disabled session
   still advertises an exit that will be refused. Disabling takes effect on the next request, without
   `/reload`.
@@ -157,8 +158,10 @@ introduces an edge.
 
 | Invariant | Pinned by |
 |---|---|
+| invalid or missing goal ownership stops continuation | `orphaned goal tasks stop continuation until a consistent snapshot returns`, `invalid goals cannot trigger repeated verification` |
+| every tool turn breaks a stall, even when tool lookup fails | `a guarded tool turn interrupts the stall hint sequence` |
 | goal scope follows the latest custom state, including with newer tool results | `only standalone tasks count without an active goal`, `only the active goal counts and switching empty goals changes the signature`, `a newer todo result updates tasks without losing the latest custom goal scope` |
-| active goals require both tools and verify even with no tasks | `active goals require both tools to be reported even with tasks open`, `an active goal verifies only when it has no open tasks`, `adding missing goal work returns to task nudges and completing the goal ends verification` |
+| active goals require all three tools and verify even with no tasks | `active goals require todo, goal and block tools even with tasks open`, `an active goal verifies only when it has no open tasks`, `adding missing goal work returns to task nudges and completing the goal ends verification` |
 | verification uses one fixed marker and shares continuation safeguards | `goal verification is one constant hidden marker with the usual context filtering`, `goal verification respects failures and the cap after anchor reset`, `state machine: goal verification shares the task budget and a tool turn costs nothing`, `state machine: goal verification honours a block until a new human message`, `a stalled goal warns about verification rather than zero open tasks` |
 | standalone work continues only while items are open | `continues while work is open and the turn did work`, `stops when the list is clear`, `stops when there is no list at all` |
 | error and aborted outcomes never continue | `never continues on an error or aborted turn` |
@@ -208,7 +211,8 @@ introduces an edge.
 | an uncapped runaway warns every tenth no-progress settle | `an uncapped runaway warns every tenth settle that changes nothing` |
 | the warning counts replies since the list changed, not replies in a row | `the warning counts replies since the list changed, not replies in a row` |
 | emptying the list by deleting tasks warns; by completing them does not | `a list emptied by deleting its tasks is announced`, `a list emptied by ticking finished tasks is silent`, `an older tombstone does not make a completion look like a deletion` |
-| clear and deletion warnings compare open tasks only within the same scope | `switching task scopes does not announce a clear or deletion`, `clearing open tasks within the same goal is announced`, `a turn that clears the list with the todo clear action is announced` |
+| turn_start captures idle scope changes before the first mutation | `the first standalone clear after an idle goal pause is announced`, `a clear with no open tasks at turn start is silent`, `a scope switch during the turn does not announce a clear` |
+| clear and deletion warnings compare open tasks only within the same scope | `a missing block tool cannot suppress a goal clear warning`, `switching task scopes does not announce a clear or deletion`, `clearing open tasks within the same goal is announced`, `a turn that clears the list with the todo clear action is announced` |
 | a stall clause that lands on the cap round is reported, not dropped | `a cap that lands on the bare stall names it in the reason` |
 | the next human message clears the block and the stale `last:` | `the human's next message clears the block` |
 | a continuation appends one hidden `custom_message` with a constant body and preserves prior proposals | `turn_end requests one turn with a hidden marker when work is open` |

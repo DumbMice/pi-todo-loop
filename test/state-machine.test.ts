@@ -113,8 +113,8 @@ async function play(h: Harness, step: Step): Promise<StepResult> {
 			setTasks(h, step.tasks);
 			return fromTurnEnd(await run(h, "turn_end", { outcome: "completed", toolResults: [], entries: [] }));
 		case "goal":
-			h.activeTools.list = ["todo", "goal"];
-			setTasks(h, step.tasks, [{ id: 1, status: "active", subject: "ship" }]);
+			h.activeTools.list = ["todo", "goal", "todo_loop_block"];
+			setTasks(h, step.tasks, [{ id: 1, status: "active", subject: "ship", acceptanceCriteria: ["pass"] }]);
 			return { continued: false, markers: 0, hints: 0 };
 		case "human":
 			setHuman(h);

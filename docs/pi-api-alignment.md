@@ -62,8 +62,9 @@ full. Items that produce no signal in the transcript are marked _(silent)_.
    extension runner; not measured in this repository.
 6. **Task state is read from the branch on every request, not cached in memory.** Loop state (counters,
    anchor, pause) is in memory and therefore resets with the process. No `session_compact`
-   resync handler is needed, and a branch switch cannot leak another branch's tasks. The cost is one
-   backward walk of the active branch per request.
+   resync handler is needed, and a branch switch cannot leak another branch's tasks. While enabled,
+   `turn_start` reads the branch for the pre-tool scope and count. `turn_end` reads it again after
+   tools run, so an idle scope switch cannot hide a genuine deletion.
 7. **The marker `customType` is a stable literal, not a constant keyed to the package version.**
    Sessions written by earlier builds keep filtering correctly after an upgrade.
 8. **Malformed session entries degrade to "no list".** A boundary handler that throws is reported and
@@ -72,14 +73,14 @@ full. Items that produce no signal in the transcript are marked _(silent)_.
 9. **`sendUserMessage` and `Agent.prompt` are deliberately not used.** `sendUserMessage` would add a
    visible user-role message per continuation and pollute the transcript; calling the agent directly
    bypasses `AgentSession` lifecycle handling (busy state, queuing, retry, abort).
-10. **The kill switch is checked in both hooks and in the block tool, not once at load.** It cannot
+10. **The kill switch is checked in the context and turn hooks and in the block tool, not once at load.** It cannot
     withdraw the tool's prompt entry: pi renders `<tools>`/`<rules>` from the registration, so a
     disabled session still shows an exit whose call is then refused with "not running". Removing it
     would need `pi.setActiveTools` from a hook — a new coupling we did not take for this.
     The reverse read, `pi.getActiveTools()`, is taken: `turn_end` asks it each time and stays inert
     when `todo` is absent, which is what stops a subagent with a strict tool allowlist from being
     nudged. For standalone work, `undefined`, a non-array or a throw all count as "present". For
-    an active goal, the session must explicitly report both `todo` and `goal`; otherwise it stays
+    an active goal, the session must explicitly report `todo`, `goal` and `todo_loop_block`. Otherwise it stays
     inert and reports the missing tool or unknown tool list. Removing or creating the kill-switch
     file takes effect on the next request, without `/reload`.
 11. **No dependency on `@earendil-works/pi-coding-agent`, and no peer declaration for it.** Nothing
@@ -107,13 +108,13 @@ full. Items that produce no signal in the transcript are marked _(silent)_.
     - failure is currently indistinguishable from "the agent never called `todo`": both report
       `stopped: no list` in `/todoloop`. Making those cases distinguishable is the next diagnostic
       improvement, not a compatibility fix;
-    - a *newer* entry whose `tasks` is malformed is skipped in favour of an older valid one, so after a
-      shape change the reader serves the list as of the change. Not treated as authoritative-empty on
-      purpose: an errored `todo` call carries no `tasks`, and reading that as "list clear" would stop the
-      loop on a failed tool call.
+    - malformed legacy arrays fall back to an older list. In goal-aware histories a malformed snapshot
+      stops continuation instead of reviving a stale verification request. Ordinary acknowledgements
+      and tool errors without snapshot fields do not replace a list.
     - the optional goal prototype extends the shape above, not the tested version: only the latest
       valid custom entry's `data.goals` supplies an `active` goal id. The newer task array still
-      wins, filtered by `goalId`. A task-only tool result cannot clear goal scope; a subsequent
+      wins, filtered by `goalId`, provided intervening results preserve goal membership. A task-only
+      tool result cannot clear goal scope. A subsequent
       valid custom snapshot with no active goal does. Verification relies on the agent calling
       `goal` to read criteria and supply evidence, not on a new pi API.
 

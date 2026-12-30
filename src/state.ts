@@ -16,6 +16,8 @@
  * than throwing inside a turn boundary.
  */
 
+import { isDeepStrictEqual } from "node:util";
+
 export interface Task {
 	id: number;
 	subject: string;
@@ -29,6 +31,8 @@ export interface Task {
 export interface Snapshot {
 	/** Absent for standalone work. */
 	activeGoalId?: number;
+	/** Do not nudge a goal-aware task manager that cannot restore this scope. */
+	invalidGoalScope?: true;
 	/** Non-deleted tasks in the current scope, in list order. */
 	tasks: Task[];
 	/** Tasks that are not `completed` or `deleted`. */
@@ -46,15 +50,60 @@ const TODO_TOOL_NAME = "todo";
 const CLOSED_STATUSES = new Set(["completed", "deleted"]);
 
 function isGoalId(value: unknown): value is number {
-	return typeof value === "number" && Number.isInteger(value) && value >= 0;
+	return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 }
 
-function activeGoalFrom(goals: unknown): number | undefined {
-	if (!Array.isArray(goals)) return undefined;
-	for (const goal of goals) {
-		if (goal?.status === "active" && isGoalId(goal.id)) return goal.id;
+// Mirror the goal writer's scope invariants. No subject, criterion or evidence
+// leaves this reader. A malformed scope cannot safely fall back to standalone.
+function goalScope(goals: unknown, original: readonly any[], results: Record<string, unknown>[]) {
+	const invalid = { invalidGoalScope: true as const, activeGoalId: undefined };
+	const nonempty = (value: unknown) => typeof value === "string" && !!value.trim();
+	if (!Array.isArray(goals)) return invalid;
+	const owners = new Map<number, string>();
+	let activeGoalId: number | undefined;
+	for (const g of goals) {
+		if (!isGoalId(g?.id) || owners.has(g.id) || !nonempty(g.subject)
+			|| !Array.isArray(g.acceptanceCriteria) || !g.acceptanceCriteria.length || !g.acceptanceCriteria.every(nonempty)
+			|| !["active", "paused", "blocked", "completed", "cancelled"].includes(g.status)
+			|| [g.description, g.reason, g.progress, g.evidence].some(v => v !== undefined && typeof v !== "string")
+			|| (g.status === "completed" && !nonempty(g.evidence))
+			|| (["blocked", "cancelled"].includes(g.status) && !nonempty(g.reason))) return invalid;
+		if (g.status === "active") {
+			if (activeGoalId !== undefined) return invalid;
+			activeGoalId = g.id;
+		}
+		owners.set(g.id, g.status);
 	}
-	return undefined;
+	const validLinks = (tasks: readonly any[]) => {
+		const byId = new Map(tasks.map(t => [t?.id, t]));
+		if (byId.size !== tasks.length) return false;
+		return tasks.every(t => isGoalId(t?.id) && typeof t.subject === "string"
+			&& ["pending", "in_progress", "completed", "deleted"].includes(t.status)
+			&& [t.description, t.activeForm, t.owner].every(v => v === undefined || typeof v === "string")
+			&& (t.goalId === undefined || (owners.has(t.goalId)
+				&& (owners.get(t.goalId) !== "completed" || CLOSED_STATUSES.has(t.status))))
+			&& (t.blockedBy === undefined || (Array.isArray(t.blockedBy) && t.blockedBy.every((id: number) => {
+				const dependency = byId.get(id);
+				return dependency && id !== t.id && dependency.status !== "deleted" && dependency.goalId === t.goalId;
+			}))));
+	};
+	if (!validLinks(original)) return invalid;
+	// Replay oldest first. A task introduced by one result must keep its goal
+	// even if a later result changes its status or removes its membership.
+	let previous = original;
+	const standalone = new Set<number>();
+	for (let i = results.length - 1; i >= 0; i--) {
+		const result = results[i];
+		if (result.recoverId !== undefined || result.forkMask === true) return invalid;
+		for (const task of previous) if (task.goalId === undefined) standalone.add(task.id);
+		if (result.goals !== undefined && !isDeepStrictEqual(result.goals, goals)) return invalid;
+		if (!Array.isArray(result.tasks) || !validLinks(result.tasks)) return invalid;
+		if (result.tasks.some(t => t.goalId !== undefined && standalone.has(t.id))) return invalid;
+		const next = new Map(result.tasks.map(t => [t.id, t.goalId]));
+		if (previous.some(t => next.get(t.id) !== t.goalId)) return invalid;
+		previous = result.tasks;
+	}
+	return { activeGoalId, invalidGoalScope: undefined };
 }
 
 /**
@@ -177,7 +226,12 @@ function anchorFromEntry(entry: Record<string, unknown>, index: number): string 
 export function readSnapshot(entries: readonly unknown[]): Snapshot {
 	let tasks: unknown[] | undefined;
 	let activeGoalId: number | undefined;
+	const results: Record<string, unknown>[] = [];
+	let goalEnvelope = false;
+	let malformedNewer = false;
+	const badOwner = (id: unknown) => id !== undefined && (typeof id !== "string" || !id.trim());
 	let foundCustom = false;
+	let invalidGoalScope = false;
 	let anchor = "";
 
 	for (let index = entries.length - 1; index >= 0; index -= 1) {
@@ -194,20 +248,46 @@ export function readSnapshot(entries: readonly unknown[]): Snapshot {
 			const data = record.data as Record<string, unknown> | undefined;
 			if (Array.isArray(data?.tasks)) {
 				tasks ??= data.tasks;
-				activeGoalId = activeGoalFrom(data.goals);
+				if (data.goals !== undefined) {
+					goalEnvelope = true;
+					const scope = goalScope(data.goals, data.tasks, results);
+					activeGoalId = scope.activeGoalId;
+					invalidGoalScope ||= !!scope.invalidGoalScope || malformedNewer || badOwner(data.sessionId)
+						|| data.recoverId !== undefined || data.forkMask === true;
+				}
 				foundCustom = true;
+			} else {
+				// Keep the legacy fallback, but never verify stale goals that the writer refuses to open.
+				malformedNewer = true;
+				if (data?.goals !== undefined) invalidGoalScope = true;
 			}
-		} else if (tasks === undefined && record.type === "message") {
+		} else if (!foundCustom && record.type === "message") {
 			const message = record.message as Record<string, unknown> | undefined;
 			if (message?.role === "toolResult" && message.toolName === TODO_TOOL_NAME) {
 				const details = message.details as Record<string, unknown> | undefined;
-				if (Array.isArray(details?.tasks)) tasks = details.tasks;
+				if (Array.isArray(details?.tasks)) {
+					tasks ??= details.tasks;
+					results.push(details);
+					malformedNewer ||= badOwner(details.sessionId);
+				} else if (["tasks", "nextId", "sessionId", "goals", "nextGoalId"].some(key => Object.hasOwn(details ?? {}, key))) {
+					malformedNewer = true;
+					if (details?.goals !== undefined) invalidGoalScope = true;
+				}
 			}
 		}
 
 		if (foundCustom && anchor !== "") break;
 	}
 
+	if (!goalEnvelope) {
+		// Legacy lists have no goal ownership. A result cannot establish it alone.
+		const linked = (task: any) => task?.goalId !== undefined;
+		invalidGoalScope ||= !!tasks?.some(linked) || results.some(result =>
+			(result.goals !== undefined && (!Array.isArray(result.goals) || result.goals.length > 0))
+			|| (Array.isArray(result.tasks) && result.tasks.some(linked)));
+	}
 	const normalized = (tasks ?? []).map(normalizeTask).filter((task): task is Task => task !== undefined);
-	return snapshotFrom(normalized, anchor, activeGoalId);
+	const snapshot = snapshotFrom(normalized, anchor, activeGoalId);
+	if (invalidGoalScope) snapshot.invalidGoalScope = true;
+	return snapshot;
 }

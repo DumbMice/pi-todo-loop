@@ -31,7 +31,7 @@ Two consequences follow from that being the only mechanism available:
 
 With no active goal the loop counts only tasks without a `goalId`. Tasks linked to a paused,
 blocked, completed or cancelled goal do not keep it running. With an active goal only its own tasks
-count, and both `todo` and `goal` must appear in the session's active tools, even for task work.
+count, and `todo`, `goal` and `todo_loop_block` must appear in the session's active tools, even for task work.
 
 `/todoloop` shows `phase: goal tasks` while any of those tasks are open. Otherwise it shows
 `phase: goal verification`, including for a goal created without tasks. At a settle the verification
@@ -146,6 +146,8 @@ invisibly either.
 | `continuing: goal verification pending, continue 1` | the active goal has no open tasks; at the cap this becomes `stopped: 12 continuations used, goal verification pending` |
 | `stopped: list is clear` | no active goal and every remaining standalone task is `completed` |
 | `stopped: no list` | no active goal or standalone tasks found — see below |
+| `stopped: invalid goal snapshot` | goal records are inconsistent or a task lost its goal. Restore a consistent branch before continuing. |
+| `stopped: no todo_loop_block tool for the active goal` | the session cannot use the exit offered by the verification marker |
 | `stopped: no goal tool in this session` | an active goal needs `goal` as well as `todo` |
 | `stopped: cannot confirm todo and goal tools for the active goal` | pi did not report an active tool list; only standalone work can continue without one |
 | `stopped: no todo tool in this session` | the session's active tool list has no `todo`: a delegated subagent with a strict allowlist, for example. The loop is inert there, even when the branch carries an inherited list |
@@ -162,13 +164,13 @@ invisibly either.
 The list is read from the session branch on every turn, never cached: a `rpiv-todo-state` custom
 entry's `data.tasks`, or a `todo` toolResult's `details.tasks`, whichever is newer. The newest valid
 custom entry's `data.goals` determines the scope, even if a later tool result supplies the tasks.
+Ambiguous active goals, invalid goal records or a newer result that loses goal membership stop the loop instead of requesting verification. The loop never tries to repair a session.
 The signature tracks the in-scope task ids and statuses plus the active goal id, so even switching
 between two empty goals resets the stale count. Editing a goal's text alone does not.
 
 That is deliberate. A cache would owe invalidation on session switch, branch, compaction, process start
 and fork; and a resumed session with an open list would report `no list` until the model happened to
-call `todo` — the failure this package exists to prevent. The cost is one backward walk of the branch,
-sub-millisecond on thousands of entries.
+call `todo` — the failure this package exists to prevent. Each read walks backwards to the latest custom snapshot and human message. A goal-aware snapshot also requires checking task membership.
 
 Two deviations follow from it:
 
@@ -177,9 +179,7 @@ Two deviations follow from it:
   has no list for. This is the hole the removed injection used to paper over: a model that has been
   compacted may not know the list exists until it calls `todo` or is nudged. The nudge is the reminder;
   the tool is the source.
-- **A newer malformed entry is skipped** in favour of an older valid one, so after a shape change the
-  reader serves the list as of that change. Reading an errored `todo` call as "list clear" would be
-  worse.
+- **A malformed legacy task array is skipped** in favour of an older valid one. For goal-aware histories, a malformed newer snapshot instead stops continuation because the task manager cannot safely act on the older goal.
 
 `no list` means no active goal and no standalone tasks: there may be no list yet, a list that was
 cleared, only deleted or goal-linked tasks, or an unrecognised shape. A session whose active tool list has no
@@ -221,13 +221,12 @@ typo cannot defeat it (`maxRounds` ≤ 1000), and a value below 1 stays unlimite
 - The extension adds one marker per continuation (~40 tokens for the plain nudge, more for the hint
   or verification), plus one constant tool declaration
   and the prompt entries pi derives from it — `<tools>` line, `<rules>` guidelines, description and
-  schema, roughly 700 characters together, in every request. None of it carries task state, and there
+  schema, roughly 1,200 characters together, in every request. None of it carries task state, and there
   is no per-request block. Neither the snippet nor the guidelines are gated by the kill switch or
   `/todoloop pause`; only the hooks and the call itself are. Whatever the model needs it reads with `todo` or `goal`, and that result
   is part of its own conversation rather than a parallel copy.
 - `context` never reads the branch: it returns `undefined` unless one of its own markers has to be
-  removed, so a normal turn costs one pass over the message list. `turn_end` reads the config, probes the kill switches and
-  walks the branch on every turn.
+  removed, so a normal turn costs one pass over the message list. While enabled, `turn_start` reads the branch to capture the scope and open count for deletion warnings after idle goal switches. `turn_end` checks the switches and reads the latest branch to decide whether to continue.
 
 ## More
 

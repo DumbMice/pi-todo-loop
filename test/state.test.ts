@@ -34,13 +34,13 @@ const goalEntry = (goals: unknown, tasks: unknown[] = []) => ({
 
 test("only standalone tasks count without an active goal", () => {
 	const tasks = [
-		{ id: 1, status: "pending", goalId: 2 },
-		{ id: 2, status: "pending" },
-		{ id: 3, status: "pending", goalId: "bad link" },
+		{ id: 1, subject: "a", status: "completed", goalId: 2 },
+		{ id: 2, subject: "b", status: "pending" },
 	];
-	const inactive = ["paused", "blocked", "completed", "cancelled"].map((status) => [{ id: 2, status }]);
-	for (const goals of [undefined, [], {}, [null, { id: "2", status: "active" }], ...inactive]) {
+	for (const status of ["paused", "blocked", "completed", "cancelled"]) {
+		const goals = [{ id: 2, status, subject: "ship", acceptanceCriteria: ["pass"], reason: "waiting", evidence: "tested" }];
 		const snapshot = readSnapshot([goalEntry(goals, tasks)]);
+		assert.equal(snapshot.invalidGoalScope, undefined);
 		assert.equal(snapshot.activeGoalId, undefined);
 		assert.equal(snapshot.signature, "2:pending");
 		assert.deepEqual(snapshot.open.map((task) => task.id), [2]);
@@ -48,10 +48,10 @@ test("only standalone tasks count without an active goal", () => {
 });
 
 test("only the active goal counts and switching empty goals changes the signature", () => {
-	const active = { id: 2, subject: "ship", status: "active" };
-	const snapshot = readSnapshot([goalEntry([{ id: 1, status: "paused" }, active], [
-		{ id: 1, status: "pending" }, { id: 2, status: "pending", goalId: 1 },
-		{ id: 3, status: "deleted", goalId: 2 }, { id: 4, status: "completed", goalId: 2 },
+	const active = { id: 2, subject: "ship", status: "active", acceptanceCriteria: ["pass"] };
+	const snapshot = readSnapshot([goalEntry([{ ...active, id: 1, status: "paused" }, active], [
+		{ id: 1, subject: "a", status: "pending" }, { id: 2, subject: "b", status: "pending", goalId: 1 },
+		{ id: 3, subject: "c", status: "deleted", goalId: 2 }, { id: 4, subject: "d", status: "completed", goalId: 2 },
 	])]);
 	assert.equal(snapshot.activeGoalId, 2);
 	assert.deepEqual(snapshot.tasks.map((task) => task.id), [4]);
@@ -62,15 +62,41 @@ test("only the active goal counts and switching empty goals changes the signatur
 });
 
 test("a newer todo result updates tasks without losing the latest custom goal scope", () => {
-	const active = goalEntry([{ id: 2, status: "active" }]);
+	const goal = { id: 2, status: "active", subject: "ship", acceptanceCriteria: ["pass"] };
+	const active = goalEntry([goal]);
 	const result = messageEntry("toolResult", {
-		toolName: "todo", details: { tasks: [{ id: 1, status: "pending", goalId: 2 }, { id: 2, status: "pending" }] },
+		toolName: "todo", details: { tasks: [{ id: 1, subject: "a", status: "pending", goalId: 2 }, { id: 2, subject: "b", status: "pending" }] },
 	});
 	const snapshot = readSnapshot([active, messageEntry("user"), result]);
 	assert.equal(snapshot.anchor, "e-user");
+	assert.equal(snapshot.invalidGoalScope, undefined);
 	assert.deepEqual(snapshot.open.map((task) => task.id), [1]);
-	for (const newer of [goalEntry([{ id: 2, status: "completed" }]), customEntry([])]) {
-		assert.deepEqual(readSnapshot([active, newer, result]).open.map((task) => task.id), [2]);
+	const malformed = { ...active, data: { ...active.data, tasks: null } };
+	assert.equal(readSnapshot([active, malformed]).invalidGoalScope, true);
+	for (const details of [{ tasks: null }, { nextId: 2 }, { tasks: [], sessionId: "" }]) {
+		const bad = messageEntry("toolResult", { toolName: "todo", details });
+		assert.equal(readSnapshot([active, bad]).invalidGoalScope, true);
+	}
+	const linked = goalEntry([goal], [{ id: 1, subject: "a", status: "pending", goalId: 2 }]);
+	assert.equal(readSnapshot([result]).invalidGoalScope, true, "a result cannot establish ownership alone");
+	const lost = messageEntry("toolResult", { toolName: "todo", details: { tasks: [{ id: 1, subject: "a", status: "pending" }] } });
+	assert.equal(readSnapshot([active, result, lost]).invalidGoalScope, true, "membership added in an intervening result");
+	const omitted = messageEntry("toolResult", { toolName: "todo", details: { tasks: [] } });
+	assert.equal(readSnapshot([active, lost, omitted, result]).invalidGoalScope, true, "omission cannot reset ownership");
+	for (const mask of [{ recoverId: "missing" }, { forkMask: true }]) {
+		assert.equal(readSnapshot([{ ...active, data: { ...active.data, ...mask } }]).invalidGoalScope, true);
+	}
+	assert.equal(readSnapshot([active, result, result]).invalidGoalScope, undefined);
+	assert.equal(readSnapshot([active, { ...result, message: { role: "toolResult", toolName: "todo", details: { action: "list" } } }]).activeGoalId, 2);
+	assert.equal(readSnapshot([{ ...active, data: { ...active.data, sessionId: "" } }]).invalidGoalScope, true);
+	for (const tasks of [[], [{ id: 1, subject: "a", status: "pending" }], [{ id: 1, subject: "a", status: "pending", goalId: 3 }]]) {
+		const changed = messageEntry("toolResult", { toolName: "todo", details: { tasks } });
+		assert.equal(readSnapshot([linked, changed]).invalidGoalScope, true);
+	}
+	for (const newer of [goalEntry([{ ...goal, status: "completed", evidence: "tested" }]), customEntry([])]) {
+		const inconsistent = readSnapshot([active, newer, result]);
+		assert.equal(inconsistent.invalidGoalScope, true);
+		assert.equal(inconsistent.activeGoalId, undefined);
 	}
 });
 

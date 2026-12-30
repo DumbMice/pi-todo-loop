@@ -5,6 +5,7 @@
  *
  *   context    drop a marker that would sit next to a human message, and
  *              nothing else: the prompt is never rewritten with task state
+ *   turn_start capture open counts for same-scope deletion warnings
  *   turn_end   continue open tasks or goal verification (uncapped unless maxRounds is
  *              set), and stop when the agent calls todo_loop_block
  *   todo_loop_block  the agent's "I cannot proceed on my own" signal: a person, or work it started
@@ -28,7 +29,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "./config.ts";
 import { decide, initialState, plural, type LoopState } from "./loop.ts";
-import { readSnapshot } from "./state.ts";
+import { readSnapshot, type Snapshot } from "./state.ts";
 
 /**
  * Snapshot of the pi extension API surface this file depends on. Keep in step
@@ -150,8 +151,12 @@ export default function todoLoop(pi: any, options: TodoLoopOptions = {}): void {
 	const killSwitchLocal = options.killSwitchLocal ?? ".pi/todo-loop-off";
 
 	// Forks can inherit a list but not the tools to act on it. Older hosts without a tool
-	// list keep standalone behaviour; an active goal requires explicit access to both tools.
-	const toolGuard = (activeGoalId?: number): { reason: string; mode: string } | undefined => {
+	// list keep standalone behaviour. Active goals also need a usable exit.
+	const continuationGuard = ({ activeGoalId, invalidGoalScope }: Snapshot): { reason: string; mode: string } | undefined => {
+		if (invalidGoalScope) return {
+			reason: "stopped: invalid goal snapshot",
+			mode: "inert (invalid goal snapshot)",
+		};
 		let active: unknown;
 		try {
 			active = pi.getActiveTools?.();
@@ -175,6 +180,12 @@ export default function todoLoop(pi: any, options: TodoLoopOptions = {}): void {
 			return {
 				reason: "stopped: no goal tool in this session",
 				mode: "inert (the active goal needs the goal tool in this session)",
+			};
+		}
+		if (activeGoalId !== undefined && !active.includes("todo_loop_block")) {
+			return {
+				reason: "stopped: no todo_loop_block tool for the active goal",
+				mode: "inert (the active goal needs the todo_loop_block tool in this session)",
 			};
 		}
 		return undefined;
@@ -331,6 +342,20 @@ export default function todoLoop(pi: any, options: TodoLoopOptions = {}): void {
 		return kept.length === original.length ? undefined : { messages: kept };
 	});
 
+	// /goals can change scope while idle. Compare the same scope before and after
+	// this turn's tools, not the one that happened to be active last turn.
+	const rememberOpenTasks = (snapshot: Snapshot): void => {
+		state.lastOpenCount = snapshot.invalidGoalScope ? 0 : snapshot.open.length;
+		state.lastActiveGoalId = snapshot.activeGoalId;
+	};
+	pi.on("turn_start", (_event: unknown, ctx: SessionContext) => {
+		if (isDisabled(ctx) || state.paused) {
+			state.lastOpenCount = 0;
+			return;
+		}
+		rememberOpenTasks(readSnapshot(branchEntries(ctx)));
+	});
+
 	pi.on("turn_end", async (event: any, ctx: SessionContext) => {
 		if (isDisabled(ctx) || state.paused) {
 			// No hook state is maintained while the loop is off. A block's own turn that ends
@@ -352,17 +377,8 @@ export default function todoLoop(pi: any, options: TodoLoopOptions = {}): void {
 		}
 		state.waitingJustSet = false;
 
-		const guard = toolGuard(snapshot.activeGoalId);
-		if (guard) {
-			const { reason } = guard;
-			if (state.reason !== reason) {
-				state.reason = reason;
-				ctx.ui?.notify?.(`todo-loop: ${reason}`, "info");
-			}
-			return undefined;
-		}
-
-		const config = loadConfig(configPath);
+		// A tool turn interrupts consecutive stops even if tool discovery fails.
+		if (toolResultCount > 0) state.settleRun = 0;
 		// `turn_end` fires for every assistant response, including one that ended in a
 		// tool call. Such a turn already causes pi's next request, so a continuation
 		// would be redundant — and counting it as a round spends the budget on work the
@@ -376,7 +392,7 @@ export default function todoLoop(pi: any, options: TodoLoopOptions = {}): void {
 		// Count *calls*, not snapshot rows: rpiv-todo keeps deleted tasks as tombstones in every
 		// later snapshot, so counting rows would fire on a completion two turns after a deletion
 		// and would count the same tombstone once per call.
-		const sameScope = state.lastActiveGoalId === snapshot.activeGoalId;
+		const sameScope = !snapshot.invalidGoalScope && state.lastActiveGoalId === snapshot.activeGoalId;
 		if (sameScope && snapshot.open.length === 0 && state.lastOpenCount > 0 && toolResultCount > 0) {
 			const names = toolResults.map((result) => String((result as Record<string, unknown>)?.toolName ?? ""));
 			if (names.every((name) => name === "todo")) {
@@ -396,13 +412,21 @@ export default function todoLoop(pi: any, options: TodoLoopOptions = {}): void {
 				if (line !== "") ctx.ui?.notify?.(`todo-loop: ${line}`, "warning");
 			}
 		}
-		state.lastOpenCount = snapshot.open.length;
-		state.lastActiveGoalId = snapshot.activeGoalId;
+		// Keep the last observation as a fallback when no turn_start is delivered.
+		rememberOpenTasks(snapshot);
 
+		// A missing tool prevents a continuation, not a warning about an observed deletion.
+		const guard = continuationGuard(snapshot);
+		if (guard) {
+			const { reason } = guard;
+			if (state.reason !== reason) {
+				state.reason = reason;
+				ctx.ui?.notify?.(`todo-loop: ${reason}`, "info");
+			}
+			return undefined;
+		}
+		const config = loadConfig(configPath);
 		if (toolResultCount > 0) {
-			// Any tool turn — even one that failed — is work between two stops, so it ends the
-			// run of settles the hint counts.
-			state.settleRun = 0;
 			if (String(event?.outcome) !== "completed") {
 				state.reason = `stopped: turn outcome was ${String(event?.outcome)}`;
 				return undefined;
@@ -536,7 +560,7 @@ export default function todoLoop(pi: any, options: TodoLoopOptions = {}): void {
 				? "DISABLED (kill-switch present)"
 				: state.paused
 					? "PAUSED"
-					: toolGuard(snapshot.activeGoalId)?.mode ?? (waitingNow
+					: continuationGuard(snapshot)?.mode ?? (waitingNow
 						? "waiting (your reply, or whatever it is waiting for, resumes the loop)"
 						: state.reason.startsWith("stopped:")
 							? "stopped (your next message restarts the count)"

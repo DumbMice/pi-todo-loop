@@ -15,6 +15,11 @@ All notable changes to this project are documented here. The format follows
 - A separate prompt rule tells the agent to call `todo_loop_block` before asking for information,
   a decision or approval, then ask the question in its reply.
 
+### Fixed
+
+- Stop automatic continuations on invalid goal snapshots, including missing goal records after an incompatible write. Active goals require `todo`, `goal` and `todo_loop_block` so the agent has an exit.
+- Count tool turns between stops even if tool discovery fails. Check for cleared tasks against the scope at turn start after an idle goal switch.
+
 ## [0.4.5] - 2026-12-30
 
 ### Fixed
