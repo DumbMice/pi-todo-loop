@@ -6,9 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-30
+
 ### Added
 
-- Prototype goal support: count only the active goal's tasks, or only standalone tasks when no
+- Goal support for `@dumbmice/pi-todo` 0.2.0: count only the active goal's tasks, or only standalone tasks when no
   goal is active. An active goal with no open tasks now prompts verification against its acceptance
   criteria, using the same continuation budget and block controls. `/todoloop` shows the phase and
   explains when the session cannot use both `todo` and `goal`.
@@ -322,4 +324,5 @@ Initial release.
 [0.4.3]: https://github.com/DumbMice/pi-todo-loop/releases/tag/v0.4.3
 [0.4.4]: https://github.com/DumbMice/pi-todo-loop/releases/tag/v0.4.4
 [0.4.5]: https://github.com/DumbMice/pi-todo-loop/releases/tag/v0.4.5
-[Unreleased]: https://github.com/DumbMice/pi-todo-loop/compare/v0.4.5...HEAD
+[0.5.0]: https://github.com/DumbMice/pi-todo-loop/releases/tag/v0.5.0
+[Unreleased]: https://github.com/DumbMice/pi-todo-loop/compare/v0.5.0...HEAD

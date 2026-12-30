@@ -27,7 +27,7 @@ Two consequences follow from that being the only mechanism available:
   ended in a tool call; those already cause pi's next request, so they cost nothing and write no marker.
   A round, a stall and a marker therefore always concern a turn that would otherwise have ended the run.
 
-## Goal scope and verification (prototype)
+## Goal scope and verification
 
 With no active goal the loop counts only tasks without a `goalId`. Tasks linked to a paused,
 blocked, completed or cancelled goal do not keep it running. With an active goal only its own tasks

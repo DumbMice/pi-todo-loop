@@ -111,7 +111,7 @@ full. Items that produce no signal in the transcript are marked _(silent)_.
     - malformed legacy arrays fall back to an older list. In goal-aware histories a malformed snapshot
       stops continuation instead of reviving a stale verification request. Ordinary acknowledgements
       and tool errors without snapshot fields do not replace a list.
-    - the optional goal prototype extends the shape above, not the tested version: only the latest
+    - `@dumbmice/pi-todo` 0.2.0 extends the snapshot format for goals: only the latest
       valid custom entry's `data.goals` supplies an `active` goal id. The newer task array still
       wins, filtered by `goalId`, provided intervening results preserve goal membership. A task-only
       tool result cannot clear goal scope. A subsequent

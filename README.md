@@ -47,7 +47,7 @@ pi:   All 12 tasks are complete; here is what was verified …
       ← the list is clear, so the loop stops and stays stopped.
 ```
 
-**With a goal-aware todo tool (prototype):** while a goal is active, only its tasks count. Even if
+**With a goal-aware todo tool:** while a goal is active, only its tasks count. Even if
 it has no tasks, `/todoloop` shows `phase: goal verification` once none are open. The agent is asked
 to check the acceptance criteria and complete the goal with evidence, add missing todos, or block.
 Verification uses the same `maxRounds` budget. The extension does not judge the evidence itself.
@@ -185,8 +185,8 @@ hidden continuation entries.
 
 - **pi 1.11.0** (tested; needs the `turn_end` boundary).
 - **A todo tool** named `todo` that stores its list in the session — tested with
-  `@juicesharp/rpiv-todo` 2.15.0. The optional goal prototype requires a build that also stores
-  goals and exposes `goal`; it is not part of that tested version.
+  `@juicesharp/rpiv-todo` 2.15.0. For goals, use `@dumbmice/pi-todo` 0.2.0 or later instead.
+  Upgrade the loop to 0.5.0 or later before creating goals.
 - **Node 22.19+**, the floor pi itself requires. The extension has no dependencies.
 
 Last verified 2026-12-23; the exact table and what was checked is in
