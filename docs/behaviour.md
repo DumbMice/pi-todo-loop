@@ -99,7 +99,8 @@ invisibly either.
 
 - **One budget per human message.** A user-role message carrying a `customType` (this extension's
   marker, another extension's hidden message) is skipped when choosing the anchor, so it does not reset
-  the budget; `/todoloop` prints the anchor it is using.
+  the budget. `/todoloop` shows the current human message and its counters. Both counts start at
+  zero even if the new request blocks or the loop is paused before it can decide whether to continue.
 - **A stop keeps the budget shut.** Hitting the cap does not clear the counters, so
   another extension's continuation or a provider retry under the same message cannot re-arm the budget.
   A queued human message is a new anchor and resets the budget the ordinary way.

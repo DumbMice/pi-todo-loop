@@ -172,6 +172,21 @@ async function playAll(scenario: Scenario): Promise<Outcome> {
 
 const SCENARIOS: Scenario[] = [
 	{
+		name: "a new message that immediately blocks reports fresh counters",
+		steps: [{ do: "settle" }, { do: "settle" }, { do: "human" }, { do: "tool" }, { do: "block" }, { do: "tool" }, { do: "settle" }],
+		expect: { continuations: 2, markers: 2, rounds: 0, stale: 0, reason: /waiting: waiting on a review/, mode: /waiting/ },
+	},
+	{
+		name: "blocking on the same message keeps both counters",
+		steps: [{ do: "settle" }, { do: "settle" }, { do: "block" }, { do: "tool" }, { do: "settle" }],
+		expect: { continuations: 2, markers: 2, rounds: 2, stale: 1, reason: /waiting: waiting on a review/, mode: /waiting/ },
+	},
+	{
+		name: "a new message reports zero counters before the first decision even when paused",
+		steps: [{ do: "settle" }, { do: "settle" }, { do: "pause" }, { do: "human" }],
+		expect: { continuations: 2, markers: 2, rounds: 0, stale: 0, reason: /paused by user/, mode: /PAUSED/ },
+	},
+	{
 		name: "ideal run: every settle changes the list, then it clears",
 		steps: [{ do: "edit", tasks: ONE_DONE }, { do: "edit", tasks: [task(1, "completed"), task(2, "completed")] }],
 		expect: { continuations: 1, markers: 1, rounds: 1, stale: 0, reason: /stopped: list is clear/, mode: /stopped/ },

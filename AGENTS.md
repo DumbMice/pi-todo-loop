@@ -158,7 +158,7 @@ introduces an edge.
 | the first sighting of a list is progress, not a stall | `the first sighting of a list counts as progress, not a stall` |
 | a list change is progress, so it is never asked about | `a list change is progress, so it is not asked about` |
 | no cap by default; a configured cap stops the loop | `no round cap by default`, `a configured round cap stops the loop`, `config caps are honoured` |
-| a new human message resets the budget | `a new human message resets the budget` |
+| a new human message resets the budget, including in status before a decision | `a new human message resets the budget`, `state machine: a new message that immediately blocks reports fresh counters`, `state machine: blocking on the same message keeps both counters`, `state machine: a new message reports zero counters before the first decision even when paused` |
 | a stop keeps the counters for the anchor, and a new message clears them | `a stop keeps the counters, so a cap stays shut for the same anchor`, `a new human message after a stop starts a fresh budget`, `the round cap is sticky for one human message` |
 | the newest custom entry wins over older ones | `reads the newest rpiv-todo custom entry` |
 | the toolResult fallback works and loses to the custom entry | `falls back to todo toolResult details`, `prefers the custom entry over the toolResult fallback` |

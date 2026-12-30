@@ -510,6 +510,9 @@ export default function todoLoop(pi: any, options: TodoLoopOptions = {}): void {
 			}
 
 			const snapshot = readSnapshot(branchEntries(ctx));
+			// A new request can block or pause before decide() gets a chance to reset
+			// its budget. Report only this message's counts without mutating loop state.
+			const counters = state.anchor === snapshot.anchor ? state : initialState();
 			const waitingNow = state.waiting !== null && state.waiting.anchor === snapshot.anchor;
 			const mode = isDisabled(ctx)
 				? "DISABLED (kill-switch present)"
@@ -525,8 +528,8 @@ export default function todoLoop(pi: any, options: TodoLoopOptions = {}): void {
 			ctx.ui?.notify?.(
 				[
 					`todo-loop ${mode}`,
-					`asked to continue: ${state.rounds}${config.maxRounds === null ? " (no limit)" : ` of ${config.maxRounds}`}`,
-					`replies since the todo list last changed: ${state.staleSettles}`,
+					`asked to continue: ${counters.rounds}${config.maxRounds === null ? " (no limit)" : ` of ${config.maxRounds}`}`,
+					`replies since the todo list last changed: ${counters.staleSettles}`,
 					// Only while it still belongs to this message: the human's next one
 					// resumes the loop even though the reason is still in memory.
 					...(waitingNow ? [`waiting: ${(state.waiting as { reason: string }).reason}`] : []),
