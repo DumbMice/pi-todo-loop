@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-31
+
+### Documentation
+
+- Show the goal workflow with [pi-todo](https://github.com/DumbMice/pi-todo), both `/todoloop` phases and the difference between waiting for input, pausing a goal and pausing the loop. No runtime changes.
+
 ## [0.5.1] - 2026-12-30
 
 ### Documentation
@@ -332,4 +338,5 @@ Initial release.
 [0.4.5]: https://github.com/DumbMice/pi-todo-loop/releases/tag/v0.4.5
 [0.5.0]: https://github.com/DumbMice/pi-todo-loop/releases/tag/v0.5.0
 [0.5.1]: https://github.com/DumbMice/pi-todo-loop/releases/tag/v0.5.1
-[Unreleased]: https://github.com/DumbMice/pi-todo-loop/compare/v0.5.1...HEAD
+[0.5.2]: https://github.com/DumbMice/pi-todo-loop/releases/tag/v0.5.2
+[Unreleased]: https://github.com/DumbMice/pi-todo-loop/compare/v0.5.2...HEAD

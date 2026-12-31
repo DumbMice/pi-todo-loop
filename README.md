@@ -5,15 +5,20 @@
 [![node](https://img.shields.io/node/v/@dumbmice/pi-todo-loop)](https://github.com/DumbMice/pi-todo-loop/blob/main/package.json)
 [![tests](https://github.com/DumbMice/pi-todo-loop/actions/workflows/test.yml/badge.svg)](https://github.com/DumbMice/pi-todo-loop/actions/workflows/test.yml)
 
-Keeps the [pi coding agent](https://pi.dev) working while its todo list still has open tasks.
+Keeps the [pi coding agent](https://pi.dev) working on **open tasks and unfinished goals**. If the agent stops after checking off the last task, the loop asks it to verify the active goal’s acceptance criteria.
 
 **We recommend pairing this extension with [@dumbmice/pi-todo](https://github.com/DumbMice/pi-todo).**
 It shows progress in your terminal, returns only open tasks to the agent by default, and lets you
 set persistent goals with acceptance criteria.
 
-If the agent stops halfway, `pi-todo-loop` asks it to continue. When the last task in a goal is done,
-the loop asks the agent to check the criteria and provide evidence. The agent can pause for your
-input or for work it already started. The loop never copies the task list into your prompt.
+Run `/todoloop` to see which phase the loop is in:
+
+| Active goal | `/todoloop` | If the agent stops |
+| --- | --- | --- |
+| Export CSV · 2/4 tasks done | `phase: goal tasks` | Ask the agent to continue the remaining work. |
+| Export CSV · 4/4 tasks done | `phase: goal verification` | Ask it to check the criteria, record evidence, add missing work or wait for help. |
+
+The loop never copies your goal or task list into the prompt. It sends a short reminder and lets the agent read the details with its tools.
 
 ## Quick start
 
@@ -26,6 +31,16 @@ pi install npm:@dumbmice/pi-todo-loop
 pi install npm:@dumbmice/pi-todo
 ```
 
+Start a session or run `/reload`. Try this with `pi-todo`:
+
+```text
+Create a goal for CSV export. The acceptance criteria are that quoted fields
+round-trip and the export tests pass. Track the tasks, then verify each
+criterion and record the evidence.
+```
+
+Use `/goals` to find the active goal and `/goals 2` to inspect goal #2. Press **Alt+G** to switch between its tasks and the goals overview. See [persistent goals in pi-todo](https://github.com/DumbMice/pi-todo#persistent-goals) for the full workflow.
+
 **Third-party alternative: [rpiv-todo](https://www.npmjs.com/package/@juicesharp/rpiv-todo) for tasks**
 
 If you already use `rpiv-todo`, keep it and install only the loop. For a fresh installation with
@@ -36,7 +51,7 @@ pi install npm:@dumbmice/pi-todo-loop
 pi install npm:@juicesharp/rpiv-todo
 ```
 
-Then start a session and ask for something with several steps:
+With either task manager, you can also ask for standalone tasks:
 
 ```text
 Use the todo tool to plan this, then work through it: make the reports page
@@ -46,30 +61,23 @@ export CSV, add tests, and update the docs.
 There is nothing else to configure. `/todoloop` shows what it is doing; `touch
 ~/.pi/agent/todo-loop-off` turns it off.
 
+## Goal verification
+
+![The pi-todo goal details and widget in Alacritty. Two of four CSV export tasks are complete.](https://raw.githubusercontent.com/DumbMice/pi-todo/main/docs/goal.png)
+
+Here `pi-todo` shows the CSV goal and its two criteria. Suppose the agent finishes all four tasks but stops after running the test suite. The loop asks the agent to read the criteria, which include checking the quoted-field round trip. The agent can add a missing test or complete the goal with evidence. If the agent already completed the goal, no verification reminder is needed.
+
+Only the active goal’s tasks count. An active goal with no tasks starts in verification. Both phases share the same `maxRounds` budget. The loop does not judge the evidence itself.
+
+## Waiting and resuming
+
+- **Wait for input or background work.** The agent should call `todo_loop_block` before asking you for information, a decision or approval. Your reply or a tool turn after a background wake resumes the loop. The goal stays active.
+- **Put a goal aside.** Use `/goals pause` while pi is idle. The agent can also block a goal with a saved reason. Use `/goals resume 2` to resume goal #2 explicitly. With no active goal, the loop can continue unfinished standalone tasks.
+- **Pause all automatic continuation.** Use `/todoloop pause`. `/todoloop resume` re-enables the loop without changing any goal’s status.
+
 ## What it looks like
 
-```text
-you:  make the whole sequence web-editable, then expose it in the browser
-
-pi:   [todo: 12 tasks created, first marked in_progress]
-pi:   T5 backend is in and verified. Committing a report of the state …
-      ← without this extension the run ends here, with 11 tasks open.
-
-pi:   [todo: T5 completed, T6 in_progress]
-pi:   T6 audio/face lanes wired. T7 per-camera PNG export next …
-
-pi:   [todo: all 12 completed]
-pi:   All 12 tasks are complete; here is what was verified …
-      ← the list is clear, so the loop stops and stays stopped.
-```
-
-**With `pi-todo` goals:** while a goal is active, only its tasks count. Even if
-it has no tasks, `/todoloop` shows `phase: goal verification` once none are open. The agent is asked
-to check the acceptance criteria and complete the goal with evidence, add missing todos, or block.
-Verification uses the same `maxRounds` budget. The extension does not judge the evidence itself.
-When no goal is active, only standalone tasks count, so pausing a goal leaves its tasks alone.
-
-It stops for one of these reasons, and `/todoloop` always says which:
+Run `/todoloop` to see why the loop stopped:
 
 | Why it stopped | What you see |
 |---|---|
@@ -108,10 +116,7 @@ It stops for one of these reasons, and `/todoloop` always says which:
   reads "stop" as final can say so with `todo_loop_block`, and that ends it; otherwise the loop keeps
   asking, so use `/todoloop pause` while you are away.
 
-It buys *liveness*, not work. A model can satisfy the loop by closing tasks, including deleting
-placeholders, and a list that is never updated looks the same as one that is finished. What ends it is
-a clear standalone list with no active goal, the agent saying it cannot proceed, a turn that fails,
-the `maxRounds` limit you set, or you pausing it — so the list has to mean something to you.
+The loop relies on the agent’s records. An agent can close or delete tasks without doing the work. Review the results and any completion evidence before relying on them.
 
 The extension never edits your prompt. The only *variable* text it gives the model is a one-line nudge —
 *continue, and read or update the list with the todo tool* — which adds one sentence offering
@@ -140,7 +145,7 @@ A missing or broken file falls back to these values; a bad config never fails a 
 
 | Command | What it does |
 |---|---|
-| `/todoloop` | status: mode, how often it has been asked to continue, replies since the todo list last changed, open tasks, whether it waits for you, why it last stopped, config path |
+| `/todoloop` | status: mode, goal phase when active, how often it has been asked to continue, replies since the todo list last changed, open tasks, whether it waits for you, why it last stopped, config path |
 | `/todoloop pause` | stop continuing until you resume or restart |
 | `/todoloop resume` | allow the next turn to continue again |
 | `/todoloop reset` | restart the count for this message and forget any pending `todo_loop_block` |
@@ -199,12 +204,12 @@ hidden continuation entries.
 
 ## Requirements
 
-- **pi 1.11.0** (tested; needs the `turn_end` boundary).
+- **pi 1.12.0** for the goal integration tests. The original API checks used pi 1.11.0.
 - **One task manager.** We recommend `@dumbmice/pi-todo` 0.2.0 or later. For goals, upgrade the
   loop to 0.5.0 or later first. For standalone tasks, we also tested `@juicesharp/rpiv-todo` 2.15.0 and 2.16.0.
 - **Node 22.19+**, the floor pi itself requires. The extension has no dependencies.
 
-Last verified 2026-12-23; the exact table and what was checked is in
+For the original API checks from 2026-12-23, see
 [docs/pi-api-alignment.md](docs/pi-api-alignment.md).
 
 Install only one continuation extension: a second one that also requests turns doubles every
